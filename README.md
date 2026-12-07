@@ -88,7 +88,9 @@ Browse your playlists, pick tracks, download, analyse and export — all from th
 | `/` | paste a playlist link | `p` | pick a different source for a song |
 | `f` | change format | `X` | remove duplicates (pick the format to keep) |
 
-Both tabs: `n` selects what's left to do (not downloaded / not analysed), `c` selects tracks that mix harmonically with the one under the cursor, `esc` clears the selection, `s` sorts by the next column (or click any column header), `S` goes back to the original order, `=` settings, `q` quit.
+Both tabs: `n` selects what's left to do (not downloaded / not analysed), `c` selects tracks that mix harmonically with the one under the cursor, `esc` clears the selection, `s` / `S` sort by the next / previous column (or click any column header), `]` reverses, `[` goes back to the original order, `=` settings, `q` quit.
+
+Press **`h`** for the full list of keys. The bottom bar shows only the main ones.
 
 The bottom bar always shows which keys work right now.
 

@@ -107,3 +107,31 @@ def test_camelot_match():
     assert camelot_match((8, "A"), (8, "A")) and camelot_match((8, "A"), (8, "B"))  # same / relative major
     assert camelot_match((8, "A"), (9, "A")) and camelot_match((12, "B"), (1, "B"))  # ±1, wraps around the wheel
     assert not camelot_match((8, "A"), (9, "B")) and not camelot_match((8, "A"), (10, "A"))
+
+
+def test_seltable_ranges():
+    import asyncio
+    from textual.app import App
+    from djacked.tui.widgets import SelTable
+
+    class Demo(App):
+        def compose(self):
+            yield SelTable()
+
+    async def run():
+        app = Demo()
+        async with app.run_test() as pilot:
+            t = app.query_one(SelTable)
+            t.add_column("#")
+            for i in range(10):
+                t.add_row(str(i + 1))
+            t.focus()
+            await pilot.press("shift+down", "shift+down")
+            assert t.selected == {0, 1, 2} and "range from #1" in t.border_subtitle
+            await pilot.press("up", "shift+down")  # starts on a selected row: deselects
+            assert t.selected == {0} and "deselecting" in t.border_subtitle
+            await pilot.press("end")
+            assert t.cursor_row == 9
+            await pilot.press("escape")
+            assert not t.selected and t.border_subtitle == ""
+    asyncio.run(run())

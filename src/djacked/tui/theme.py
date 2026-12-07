@@ -7,6 +7,7 @@ from ..config import CAMELOT, SECTION_COLORS, SECTION_TAGS
 
 ACCENT, DIM = "#5fd7af", "#4e4e4e"
 SELECTED = Style(bgcolor="#2d4a3e", color="#ffffff")
+CURSOR_SELECTED = Style(bgcolor="#2f7563", color="#ffffff", bold=True)  # cursor on a selected row: between the cursor blue and selection green
 STATUS = {"ok": Text("✔", "green"), "skip": Text("↷", "bright_black"), "start": Text("▸", "yellow"),
           "stop": Text("■", "bright_black")}
 

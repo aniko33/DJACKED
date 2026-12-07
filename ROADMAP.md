@@ -32,9 +32,10 @@
 - [ ] Better matching: YouTube Music search, ISRC
 - [x] Sort both tables by any column (`s` next column, `S` back to # order, or click a header)
 - [x] Analyzer `X`: remove songs downloaded in several formats, pop-up picks the format to keep
-- [x] Footer keys in order of importance
+- [x] Footer: only the main keys (stop/login only when they apply), `h` help lists every key; sort keys `s`/`S` next/previous, `]` reverse, `[` original order
 - [x] Selection: count on the table border, `esc` clears, `n` selects what's left to do, `c` selects Camelot-compatible tracks (harmonic mixing helper), messages say what an action runs on
-- [ ] Selection: `v` range mode (shift+click doesn't work in tmux), `i` invert, keep selection across cache refresh / `X`
+- [x] Selection ranges: shift/drag range deselects when it starts on a selected row, range start shown on the border, mouse drag (works in tmux), home/end g/G, distinct cursor colour on selected rows
+- [ ] Selection: `i` invert, keep selection across cache refresh / `X`
 - [ ] Filter the collection ("not on disk", BPM range, key); text search
 - [ ] Refit column widths on terminal resize; keep selection across cache refresh
 - [ ] M3U playlist alongside the files; Serato / Traktor (NML) / Engine DJ export

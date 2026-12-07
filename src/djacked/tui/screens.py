@@ -188,6 +188,57 @@ class ChooseScreen(ModalScreen):
         event.stop()
         self.dismiss(None if event.option.id == "skip" else self.cands[int(event.option.id)])
 
+HELP = [  # (section, [(keys, what)]); keep in step with the BINDINGS in app.py and widgets.py
+    ("general", [("1 · 2", "Downloader · Analyzer tab"), ("h", "this help"), ("=", "settings: login, format, folders"),
+                 ("l", "log in to Spotify"), ("ctrl+v", "paste"), ("q · ctrl+c", "quit")]),
+    ("select (both tabs)", [("space", "select / unselect, cursor moves down"), ("shift+↑↓", "range (from a selected row: deselects)"),
+                            ("mouse drag", "range, like shift+↑↓"), ("home/end · g/G", "first / last row"),
+                            ("shift+pgup/pgdn", "range by a page"), ("shift+home/end", "range to the top / end"),
+                            ("ctrl+click", "select / unselect"),
+                            ("a", "select all / none"), ("esc", "clear the selection"),
+                            ("n", "select what's left to do"),
+                            ("c", "select tracks that mix with this one")]),
+    ("sort (both tabs)", [("s · S", "sort by the next · previous column"), ("]", "reverse the order"),
+                          ("[", "back to the original order (#)"), ("click a header", "sort by it, again to reverse")]),
+    ("downloader", [("/", "type or paste a playlist link"), ("enter", "load the picked playlist(s)"),
+                    ("d", "download selected · again = pause"), ("D", "stop the download"),
+                    ("f · F", "next · previous format"), ("j · J", "more · fewer parallel downloads")]),
+    ("analyzer", [("A", "analyse: grid, key, hot cues"),
+                  ("x", "export rekordbox.xml"), ("p", "re-pick this song's source"),
+                  ("X", "remove duplicates: keep one format")]),
+]
+
+
+class HelpScreen(ModalScreen):
+    """Every key, grouped (the footer only shows the main ones)."""
+    BINDINGS = [Binding("escape,h,q", "dismiss(None)", "close")]
+    CSS = f"""
+    HelpScreen {{ align: center middle; background: #000000 60%; }}
+    #help {{ width: 120; max-width: 95%; height: auto; max-height: 95%; padding: 0 2 1 2; background: #141414; border: solid {ACCENT}; }}
+    #help Static {{ width: 1fr; }}
+    """
+
+    def compose(self):
+        def column(sections):  # plain Text, not markup: keys like [ ] would be read as tags
+            t = Text()
+            for section, keys in sections:
+                t.append(f"\n{section}\n", f"bold {ACCENT}")
+                for k, what in keys:
+                    t.append(f"  {k:<17}", "bold #ffffff")
+                    t.append(what + "\n")
+            return t
+        with Horizontal(id="help"):
+            yield Static(column(HELP[:3]))
+            yield Static(column(HELP[3:]) + Text("\n\nesc · h · q to close", DIM))
+
+    def on_mount(self):
+        self.query_one("#help").border_title = "keys"
+
+    def on_click(self, event):
+        if event.widget is self:
+            self.dismiss(None)
+
+
 def plural(n, word):
     return f"{n} {word}{'' if n == 1 else 's'}"
 

@@ -32,7 +32,7 @@ from ..spotify import load, my_playlists, playlist_id
 from ..tracks import best_key, track_file, track_label
 from ..util import Control, Stopped, cache_get, cache_put, cues_text, mmss, safe, save_settings, xml_path
 from .clipboard import clip_get, clip_set
-from .screens import ChooseScreen, ConfirmScreen, DupesScreen, FormatMenu, LoginScreen, QuitScreen, SettingsScreen
+from .screens import ChooseScreen, ConfirmScreen, DupesScreen, HelpScreen, FormatMenu, LoginScreen, QuitScreen, SettingsScreen
 from .theme import ACCENT, DIM, STATUS, cam_cell, cue_tags, feat_cell, meter, pct
 from .widgets import SelTable
 
@@ -136,26 +136,30 @@ class DjackedApp(App):
     BINDINGS = [
         Binding("1", "tab('downloader')", "downloader", show=False),
         Binding("2", "tab('analyzer')", "analyzer", show=False),
-        # order = importance: the footer lists them like this (after the table's own space/a)
+        # footer = the few keys of the main flow, in order of importance (after the table's space/a/esc);
+        # stop and login only show when they apply. Everything else is listed in the help (h).
         Binding("d", "download", "download"),
         Binding("D", "stop", "stop"),
         Binding("/", "focus_source", "url"),
         Binding("A", "analyse", "analyse"),
         Binding("x", "export", "export xml"),
-        Binding("p", "repick", "re-pick source"),
-        Binding("X", "dedupe", "remove duplicates"),
-        Binding("n", "select_new", "select new"),
-        Binding("n", "select_unanalysed", "select not analysed"),
-        Binding("c", "select_harmonic", "select harmonic"),
-        Binding("s", "sort", "sort"),
-        Binding("S", "unsort", "unsort"),
+        Binding("s", "sort(1)", "sort"),
         Binding("f", "cycle_format(1)", "format"),
-        Binding("F", "cycle_format(-1)", "format back", show=False),
-        Binding("j", "jobs(1)", "parallel"),
-        Binding("J", "jobs(-1)", "fewer parallel", show=False),
-        Binding("equals_sign", "settings", "settings"),
         Binding("l", "login", "login"),
+        Binding("h", "help", "help"),
         Binding("q", "quit", "quit"),
+        Binding("p", "repick", "re-pick source", show=False),
+        Binding("X", "dedupe", "remove duplicates", show=False),
+        Binding("n", "select_new", "select new", show=False),
+        Binding("n", "select_unanalysed", "select not analysed", show=False),
+        Binding("c", "select_harmonic", "select harmonic", show=False),
+        Binding("S", "sort(-1)", "sort back", show=False),
+        Binding("right_square_bracket", "reverse", "reverse sort", show=False),
+        Binding("left_square_bracket", "unsort", "unsort", show=False),
+        Binding("F", "cycle_format(-1)", "format back", show=False),
+        Binding("j", "jobs(1)", "parallel", show=False),
+        Binding("J", "jobs(-1)", "fewer parallel", show=False),
+        Binding("equals_sign", "settings", "settings", show=False),
         Binding("ctrl+c", "ctrl_c", "quit", priority=True, show=False),
         Binding("ctrl+v", "paste", "paste", priority=True, show=False),
     ]
@@ -164,7 +168,11 @@ class DjackedApp(App):
     ANALYZER = {"analyse", "export", "repick", "dedupe", "select_unanalysed"}
 
     def check_action(self, action, parameters):
-        """Each tab only shows (and runs) its own keys."""
+        """Each tab only shows (and runs) its own keys; stop only while downloading, login only as a guest."""
+        if action == "stop" and not self.ctl:
+            return False
+        if action == "login" and self.login:
+            return False
         if action in self.DOWNLOADER | self.ANALYZER:
             try:
                 tab = self.query_one("#tabs", TabbedContent).active
@@ -309,6 +317,7 @@ class DjackedApp(App):
             n = len(self.query_one("#tracks", SelTable).selected)
             info += f" · {n} selected" if n else ""
         self.query_one("#head", Static).update(f"djacked{info}[#f0c674]{state}[/]   [{DIM}]{who}[/]")
+        self.refresh_bindings()  # head() runs on every download/login change: stop/login come and go in the footer
 
     def on_sel_table_changed(self, event):
         if event.table.id in ("tracks", "atable"):
@@ -568,19 +577,30 @@ class DjackedApp(App):
     def sort_tid(self):
         return "atable" if self.query_one("#tabs", TabbedContent).active == "analyzer" else "tracks"
 
-    def action_sort(self):
-        """s: sort by the next column (left to right, after #); DJ features high first."""
+    def action_sort(self, step):
+        """s / S: sort by the next / previous column (after #); DJ features start high first."""
         tid = self.sort_tid()
         cols = [c.value for c in self.query_one(f"#{tid}", SelTable).columns][1:]
         if not cols:  # nothing loaded yet
             return
         cur = (self.sort[tid] or (None,))[0]
-        nxt = cols[(cols.index(cur) + 1) % len(cols)] if cur in cols else cols[0]
+        nxt = cols[(cols.index(cur) + step) % len(cols)] if cur in cols else cols[0 if step > 0 else -1]
         self.apply_sort(tid, (nxt, nxt in FEATURE_KEYS))
 
+    def action_reverse(self):
+        """]: flip ascending/descending (unsorted: # backwards)."""
+        tid = self.sort_tid()
+        table = self.query_one(f"#{tid}", SelTable)
+        if table.columns:
+            s = self.sort[tid]
+            self.apply_sort(tid, (s[0], not s[1]) if s else (next(iter(table.columns)).value, True))
+
     def action_unsort(self):
-        """S: back to # order."""
+        """[: back to # order."""
         self.apply_sort(self.sort_tid(), None)
+
+    def action_help(self):
+        self.push_screen(HelpScreen())
 
     def apply_sort(self, tid, sort):
         """Re-sort one table, keeping its selection and the row under the cursor."""
@@ -599,8 +619,8 @@ class DjackedApp(App):
             self.fill_analyzer({rows[r][0] for r in table.selected}, cursor and cursor[0])
         names = {"key": "key (Camelot)", "cam": "key (Camelot)", "st": "on disk", "pl": "playlist", "n": "#",
                  **{short: name for name, short in FEATURES}}
-        self.say(f"sorted by {names.get(sort[0], sort[0])} {'▼' if sort[1] else '▲'} · s next column · S back to # order"
-                 " · click a header to sort by it, again to reverse" if sort else "in # order")
+        self.say(f"sorted by {names.get(sort[0], sort[0])} {'▼' if sort[1] else '▲'} · s/S next/previous column · ] reverse · [ # order"
+                 if sort else "in # order")
 
     # --- deck (dj info + cover) ---
     def on_data_table_row_highlighted(self, event):

@@ -1,24 +1,30 @@
 """SelTable: a DataTable with file-manager style multi-selection (used for every list in the TUI)."""
+from rich.segment import Segment
+from rich.style import Style
 from textual.binding import Binding
 from textual.message import Message
 from textual.widgets import DataTable
 
-from .theme import SELECTED
+from .theme import CURSOR_SELECTED, SELECTED
 
 
 class SelTable(DataTable):
     """DataTable with file-manager multi-selection shown as a row background:
-    space / ctrl+click toggle, shift+arrows / shift+click select a range, a = all/none."""
+    space / ctrl+click toggle, shift+arrows / shift+click / mouse drag select a range, a = all/none, esc = none.
+    A range starting on a selected row deselects instead (like mc / Total Commander)."""
     BINDINGS = [
         Binding("space", "toggle", "select"),
         Binding("a", "select_all", "all"),
-        Binding("escape", "clear", "clear selection"),
+        Binding("escape", "clear", "clear"),
         Binding("shift+down", "extend(1)", "range", show=False),
         Binding("shift+up", "extend(-1)", "range", show=False),
         Binding("shift+pagedown", "extend(20)", "range", show=False),
         Binding("shift+pageup", "extend(-20)", "range", show=False),
         Binding("shift+end", "extend(1000000)", "range", show=False),
         Binding("shift+home", "extend(-1000000)", "range", show=False),
+        # DataTable's own home/end scroll sideways; in a list they should go to the first/last row
+        Binding("home,g", "scroll_top", "top", show=False),
+        Binding("end,G", "scroll_bottom", "bottom", show=False),
     ]
 
     class Changed(Message):
@@ -28,12 +34,17 @@ class SelTable(DataTable):
 
     def __init__(self, **kw):
         super().__init__(cursor_type="row", **kw)
-        # anchor row, selection before the range started, rows we moved the cursor to ourselves
+        self.clear_state()
+
+    def clear_state(self):
+        # anchor row, selection before the range started, rows we moved the cursor to ourselves,
+        # a range is being extended, row where a mouse drag started
         self.selected, self.anchor, self.base, self.expect = set(), 0, set(), set()
+        self.ranging, self.drag = False, None
 
     def reset(self):
         """Clear the selection (not the rows)."""
-        self.selected, self.anchor, self.base, self.expect = set(), 0, set(), set()
+        self.clear_state()
         self.border_subtitle = ""
         self.refresh_bindings()
 
@@ -44,19 +55,38 @@ class SelTable(DataTable):
         style = super()._get_row_style(row_index, base_style)
         return style + SELECTED if row_index in self.selected else style
 
+    def _render_cell(self, row_index, column_index, base_style, width, cursor=False, hover=False):
+        lines = super()._render_cell(row_index, column_index, base_style, width, cursor, hover)
+        if cursor and row_index in self.selected:  # the cursor colour would hide that this row is selected
+            return [[Segment(seg.text, (seg.style or Style()) + CURSOR_SELECTED, seg.control) for seg in line] for line in lines]
+        return lines
+
+    def erasing(self):
+        """The range started on a selected row: it deselects."""
+        return self.anchor in self.base
+
     def changed(self):
         self._clear_caches()  # row renders are cached; the selection isn't part of the cache key
         self.refresh()
-        # selected rows may be scrolled out of sight: keep the count (and the way out) on the border
-        self.border_subtitle = f"{len(self.selected)} selected · esc clears" if self.selected else ""
+        # selected rows may be scrolled out of sight: keep the count, the range start and the way out on the border
+        parts = [f"{len(self.selected)} selected"] if self.selected or self.ranging else []
+        if self.ranging and 0 <= self.anchor < self.row_count:
+            first = str(self.get_row_at(self.anchor)[0])
+            parts.append(f"{'deselecting' if self.erasing() else 'range'} from {'#' if first.isdigit() else ''}{first}")
+        if self.selected:
+            parts.append("esc clears")
+        self.border_subtitle = " · ".join(parts)
         self.refresh_bindings()
         self.post_message(self.Changed(self))
 
     def on_data_table_row_highlighted(self, event):
-        if event.cursor_row in self.expect:  # moved by a shift-range: keep the anchor
+        if event.cursor_row in self.expect:  # moved by a shift-range / drag: keep the anchor
             self.expect.discard(event.cursor_row)
         else:
             self.anchor, self.base = event.cursor_row, set(self.selected)
+            if self.ranging:
+                self.ranging = False
+                self.changed()
 
     def toggle(self, row):
         """Select/unselect one row."""
@@ -65,9 +95,12 @@ class SelTable(DataTable):
         self.changed()
 
     def select_range(self, row):
-        """Select from the anchor row to row, on top of the earlier selection."""
+        """Rows from the anchor to row: selected on top of the earlier selection, or removed from it if the anchor
+        row was selected when the range started."""
         lo, hi = sorted((self.anchor, row))
-        self.selected = self.base | set(range(lo, hi + 1))
+        rows = set(range(lo, hi + 1))
+        self.selected = self.base - rows if self.erasing() else self.base | rows
+        self.ranging = True
         self.changed()
 
     def action_toggle(self):
@@ -84,16 +117,49 @@ class SelTable(DataTable):
         self.selected, self.base = set(), set()
         self.changed()
 
+    def move_to(self, row):
+        """Move the cursor as part of a range (keeps the anchor)."""
+        if row != self.cursor_row:
+            self.expect.add(row)
+            self.move_cursor(row=row)
+
     def action_extend(self, step):
         row = max(0, min(self.row_count - 1, self.cursor_row + step))
         if self.row_count and row != self.cursor_row:
-            self.expect.add(row)
-            self.move_cursor(row=row)
+            self.move_to(row)
             self.select_range(row)
 
-    def on_click(self, event):
+    def row_at(self, event):
         row = event.style.meta.get("row") if event.style else None
-        if row is None or row < 0:
+        return row if row is not None and 0 <= row < self.row_count else None
+
+    # mouse drag = range; needs no modifier, so it also works where tmux/Alacritty eat shift+click
+    def on_mouse_down(self, event):
+        row = self.row_at(event)
+        if row is not None and event.button == 1 and not (event.shift or event.ctrl):
+            was, self.drag, self.ranging = self.ranging, row, False  # a new drag starts a new range
+            self.capture_mouse()
+            if was:
+                self.changed()  # drop the old "range from" on the border
+
+    def on_mouse_move(self, event):
+        row = self.row_at(event)
+        if self.drag is None or row is None or not event.button:
+            return
+        if not self.ranging:  # first move off the pressed row: the range starts there
+            self.anchor, self.base = self.drag, set(self.selected)
+        if row != self.drag or self.ranging:
+            self.move_to(row)
+            self.select_range(row)
+
+    def on_mouse_up(self, event):
+        if self.drag is not None:
+            self.drag = None
+            self.release_mouse()
+
+    def on_click(self, event):
+        row = self.row_at(event)
+        if row is None:
             return
         if event.shift:
             self.expect.add(row)
