@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+.pytest_cache/
+downloads/
+*.log
+rekordbox.xml
+djacked-library.json
+# shows real playlist names / account data: review before publishing
+docs/screenshots/
+# agent notes (local only)
+CLAUDE.md
+MEMORY.md

@@ -1,0 +1,125 @@
+# DJACKED
+
+**Turn any Spotify playlist into DJ-ready music files — no Spotify Premium needed.**
+
+Paste a playlist link, get tagged audio files with **BPM, key, Camelot** and **energy** — plus beat grids and hot cues you can import into **rekordbox** and **DJUCED**.
+
+```sh
+djacked https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M
+```
+
+```
+downloads/
+└── Today's Top Hits/
+    ├── Artist - Song.mp3      ← title, artist, album, cover, BPM, key, Camelot, energy…
+    └── ...
+```
+
+## Features
+
+- 🎵 **Any playlist, any length** — public playlists without an account; your private playlists and **Liked Songs** with a free account
+- 🏷️ **DJ tags** — BPM, key, Camelot, energy, danceability, valence… written into every file, with cover art
+- 💾 **7 formats** — MP3 320k, M4A, AIFF, FLAC, WAV, Opus, WebM
+- 🥁 **Analysis** — beat grid on the kick, key detection, hot cues on Intro / Vocal / Chorus / Bridge / Outro
+- 🎛️ **Export** — `rekordbox.xml` with grid, hot cues and playlists for rekordbox and DJUCED
+- 🖥️ **Two ways to use it** — a one-line command, or a full-screen terminal interface
+- ⏯️ **Resumable** — run it again and it continues where it stopped
+
+## Quick start
+
+**1. Install the requirements** — [uv](https://docs.astral.sh/uv/) and [ffmpeg](https://ffmpeg.org/):
+
+```sh
+curl -LsSf https://astral.sh/uv/install.sh | sh     # uv
+sudo dnf install ffmpeg                             # Fedora  (Ubuntu: sudo apt install ffmpeg · macOS: brew install ffmpeg)
+```
+
+**2. Install DJACKED:**
+
+```sh
+uv tool install git+https://github.com/aniko33/DJACKED
+```
+
+**3. Download a playlist:**
+
+```sh
+djacked https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M
+```
+
+That's it. Your music is in the `downloads/` folder. 🎉
+
+## Examples
+
+```sh
+# Choose a format (mp3, m4a, aiff, flac, wav, opus, webm)
+djacked https://open.spotify.com/playlist/xxxx -f aiff
+
+# Save somewhere else
+djacked https://open.spotify.com/playlist/xxxx -o ~/Music/DJ
+
+# Download faster (up to 8 at a time)
+djacked https://open.spotify.com/playlist/xxxx -j 6
+
+# Get beat grids + hot cues and a rekordbox.xml to import
+djacked https://open.spotify.com/playlist/xxxx -f aiff --export
+
+# Your Liked Songs and private playlists (log in once, free account is fine)
+djacked --login
+djacked --list
+djacked liked
+
+# Open the interactive interface
+djacked --tui
+```
+
+## The interactive interface
+
+```sh
+djacked --tui
+```
+
+Browse your playlists, pick tracks, download, analyse and export — all from the keyboard.
+
+| Tab 1: **Downloader** | | Tab 2: **Analyzer** | |
+|---|---|---|---|
+| `/` | paste a playlist link | `A` | analyse (grid, key, hot cues) |
+| `space` · `a` | select track · all | `x` | export `rekordbox.xml` |
+| `d` | download (again = pause) | `p` | pick a different source for a song |
+| `D` | stop | `s` | sort by BPM / key / energy |
+| `f` | change format | | |
+| `=` | settings | `q` | quit |
+
+The bottom bar always shows which keys work right now.
+
+## Import into rekordbox or DJUCED
+
+1. Run `djacked <playlist> --export` (or press `x` in the Analyzer tab).
+2. **rekordbox:** *Preferences → Advanced → Database → rekordbox xml* → choose `downloads/rekordbox.xml`, then right-click a playlist under *rekordbox xml → djacked* → *Import Playlist*.
+   **DJUCED 6.3.2+:** open `rekordbox.xml` in DJUCED's browser → right-click a playlist → *Import*.
+
+> Auto hot cues are a smart first draft, not magic: check them by ear before your set.
+
+## Documentation
+
+- 📖 **[User guide](docs/user-guide.md)** — every option, the TUI, formats, analysis, export, troubleshooting
+- 🛠️ [Developer docs](docs/README.md) — code layout, data files, how to test
+
+## FAQ
+
+**Do I need Spotify Premium?** No. A free account is only needed for private playlists and Liked Songs.
+
+**Where does the audio come from?** Spotify gives the track list and metadata; the audio is found on YouTube (and SoundCloud as a fallback) and matched by title, artist and length. When it isn't sure, the interface lets you choose.
+
+**Is my password safe?** DJACKED never asks for it. `--login` copies your existing Spotify browser login, and stores it only on your computer.
+
+**Which format should I pick?** `mp3` plays everywhere. For CDJs/rekordbox lossless, pick `aiff`. Avoid `opus`/`webm` for DJ software.
+
+**It stopped halfway.** Run the same command again: finished tracks are skipped, the rest continue.
+
+## Legal
+
+DJACKED is for personal use. Downloading copyrighted music may be illegal where you live; only download music you have the right to. Not affiliated with Spotify, YouTube, SoundCloud, AlphaTheta (rekordbox) or Hercules (DJUCED).
+
+## License
+
+[MIT](LICENSE)

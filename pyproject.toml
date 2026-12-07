@@ -1,0 +1,43 @@
+[project]
+name = "djacked"
+version = "0.1.0"
+description = "Download Spotify playlists as DJ-ready tagged audio (no Premium), analyse beat grids + hot cues, export to rekordbox/DJUCED."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+keywords = ["spotify", "dj", "rekordbox", "djuced", "playlist", "downloader", "bpm", "camelot", "beat-grid"]
+classifiers = [
+    "Environment :: Console",
+    "Intended Audience :: End Users/Desktop",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Topic :: Multimedia :: Sound/Audio",
+]
+requires-python = ">=3.12"  # textual-image needs 3.12+
+dependencies = [
+    "spotapi==1.2.8",          # pinned: newer versions switched to an incompatible async API
+    "pymongo>=4", "redis>=5", "websockets>=12",  # spotapi 1.2.8 imports these at import time without declaring them
+    "yt-dlp>=2026.10.26",      # YouTube/SoundCloud change often: keep it fresh
+    "mutagen>=1.47",
+    "requests>=2.31",
+    "rich>=13",
+    "numpy>=2",
+    "librosa>=0.10,!=1.0.1",   # 1.0.1 segfaults in beat_track (numba gufunc); 1.0.0 works
+    "scipy>=1.11",
+    "textual>=8",
+    "textual-image>=0.14",
+    "pillow>=10",
+]
+
+[project.scripts]
+djacked = "djacked.cli:main"
+
+[dependency-groups]
+dev = [
+    "pyflakes>=3",
+    "pytest>=9.2.0",
+]
+
+[build-system]
+requires = ["uv_build>=0.8,<0.14"]
+build-backend = "uv_build"
