@@ -15,15 +15,16 @@ env:
   UV_PYTHON: "3.12"  # oldest supported Python: widest wheel coverage (numba, llvmlite) on both OSes
   PYI_FLAGS: >-
     --noconfirm --console --name djacked --paths src
-    --collect-all textual --collect-all spotapi --collect-submodules yt_dlp
+    --collect-all textual --collect-submodules yt_dlp
     --collect-data librosa --collect-data textual_image
+    --exclude-module numba.np.ufunc.tbbpool
 
 jobs:
   linux:
     runs-on: ubuntu-22.04  # older glibc = the AppImage runs on more distros
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
       - run: uv sync --frozen
       - name: ffmpeg (static)
         run: |
@@ -33,17 +34,22 @@ jobs:
         run: uv run --with pyinstaller pyinstaller $PYI_FLAGS --onedir --add-binary ffmpeg/ffmpeg:. --add-binary ffmpeg/ffprobe:. packaging/entry.py
       - name: AppImage
         run: |
-          mkdir -p AppDir/usr/bin
+          ID=io.github.aniko33.djacked
+          sudo apt-get install -y -qq appstream  # appimagetool validates the AppStream metadata with it
+          mkdir -p AppDir/usr/bin AppDir/usr/share/metainfo AppDir/usr/share/applications AppDir/usr/share/icons/hicolor/256x256/apps
           mv dist/djacked AppDir/usr/bin/
-          cp packaging/AppRun packaging/djacked.desktop packaging/djacked.png AppDir/
+          cp packaging/AppRun packaging/$ID.desktop packaging/djacked.png AppDir/
+          cp packaging/$ID.desktop AppDir/usr/share/applications/
+          cp packaging/djacked.png AppDir/usr/share/icons/hicolor/256x256/apps/
+          cp packaging/$ID.appdata.xml AppDir/usr/share/metainfo/
           curl -sLo appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
           chmod +x appimagetool
           ARCH=x86_64 ./appimagetool --appimage-extract-and-run AppDir DJACKED-x86_64.AppImage
           ./DJACKED-x86_64.AppImage --appimage-extract-and-run --help  # smoke test
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with: {name: DJACKED-linux, path: DJACKED-x86_64.AppImage}
       - if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with: {files: DJACKED-x86_64.AppImage}
 
   windows:
@@ -51,8 +57,8 @@ jobs:
     defaults:
       run: {shell: bash}
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
       - run: uv sync --frozen
       - name: ffmpeg
         run: |
@@ -61,8 +67,8 @@ jobs:
       - name: PyInstaller
         run: uv run --with pyinstaller pyinstaller $PYI_FLAGS --onefile --icon packaging/djacked.png --add-binary ffmpeg/ffmpeg.exe:. --add-binary ffmpeg/ffprobe.exe:. packaging/entry.py
       - run: mv dist/djacked.exe DJACKED.exe && ./DJACKED.exe --help  # smoke test
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with: {name: DJACKED-windows, path: DJACKED.exe}
       - if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with: {files: DJACKED.exe}

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.aniko33.djacked</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>DJACKED</name>
+  <summary>Turn Spotify playlists into DJ-ready audio files</summary>
+  <description>
+    <p>Download Spotify playlists as tagged audio files with BPM, key, Camelot and energy, without Spotify Premium.
+    Analyse beat grids and hot cues and export them to rekordbox and DJUCED.</p>
+  </description>
+  <launchable type="desktop-id">io.github.aniko33.djacked.desktop</launchable>
+  <url type="homepage">https://github.com/aniko33/DJACKED</url>
+  <developer id="io.github.aniko33">
+    <name>The DJACKED contributors</name>
+  </developer>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.1.0" date="2026-12-07"/>
+  </releases>
+</component>
