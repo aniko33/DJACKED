@@ -4,6 +4,7 @@ Download threads and the analysis both write it, so every write goes through upd
 import json
 import multiprocessing
 import os
+import sys
 import threading
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
@@ -108,7 +109,7 @@ def analyse_files(entries, out_root, progress=None, force=False):
     todo = [(k, t) for k, t in entries if force or ((lib.get(k) or {}).get("analysis") or {}).get("version") != VERSION]
     done, failed = {}, []
     # separate processes: librosa holds the GIL, and analysis is CPU-bound (a few seconds per track)
-    ex = ProcessPoolExecutor(max(1, min(3, (os.cpu_count() or 2) // 2)), mp_context=multiprocessing.get_context("forkserver"), initializer=quiet_worker)
+    ex = ProcessPoolExecutor(max(1, min(3, (os.cpu_count() or 2) // 2)), mp_context=multiprocessing.get_context("spawn" if sys.platform == "win32" else "forkserver"), initializer=quiet_worker)
     try:
         futures = {ex.submit(analyse, out_root / k, t["bpm"]): (k, t) for k, t in todo}
         for i, fut in enumerate(as_completed(futures), 1):

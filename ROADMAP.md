@@ -20,9 +20,11 @@
 - [x] UI/UX review + fixes (DESIGN.md): compact deck, ✔ column up front, confirm before whole-playlist download, per-tab header, cue legend, progress bar only when busy, window-fitted columns
 - [x] Code review fixes (2026-12-06): kick-fitted beat grid on the attack (26/29 on the kick, was 9), key detection from audio, stricter upload matching (no karaoke/8D/other artist, Topic first), Analyzer `A` analyses missing / re-analyses when all done, `p` re-pick source, robust playlist parsing / session / cover, no mixed partial downloads, WebM from SoundCloud, duplicate names, `..` playlist names, XML control chars + real file length, clipboard hang, chooser left open after stop, pytest suite
 - [x] Renamed to DJACKED (old config/cache/library migrated automatically), GitHub prep: LICENSE (MIT), .gitignore, pyproject metadata, easy README + `docs/user-guide.md` (2026-12-07)
+- [x] GitHub Action: Linux AppImage + Windows .exe (PyInstaller, ffmpeg bundled), released on `v*` tags
 - [x] ~~Listening deck~~ removed (lag in tmux; DJ software does playback better)
 
 ## Next (verify / fix)
+- [ ] First run of the build workflow (AppImage + Windows .exe): check both artifacts start, the TUI works in Windows Terminal, analysis (spawn) works on Windows
 - [x] Create the GitHub repo: done (github.com/aniko33/DJACKED); decide whether to publish fresh screenshots (current ones show personal playlists)
 - [ ] Import `rekordbox.xml` in rekordbox and in DJUCED: tracks load, grid sits on the beat, hot cues land on phrase starts
 - [ ] Check auto-cue quality on more genres (house, techno, hip-hop, live recordings)

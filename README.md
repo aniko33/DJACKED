@@ -25,6 +25,15 @@ downloads/
 - 🖥️ **Two ways to use it** — a one-line command, or a full-screen terminal interface
 - ⏯️ **Resumable** — run it again and it continues where it stopped
 
+## Download (no install)
+
+Ready-to-run files are on the [Releases page](https://github.com/aniko33/DJACKED/releases) — ffmpeg is included:
+
+- **Linux**: `DJACKED-x86_64.AppImage` → `chmod +x DJACKED-x86_64.AppImage && ./DJACKED-x86_64.AppImage` (no arguments = the interactive interface; add a playlist link to download from the command line)
+- **Windows**: `DJACKED.exe` → run it from **Windows Terminal**: `.\DJACKED.exe --tui`
+
+Prefer installing from source? Follow the quick start below.
+
 ## Quick start
 
 **1. Install the requirements** — [uv](https://docs.astral.sh/uv/) and [ffmpeg](https://ffmpeg.org/):

@@ -8,6 +8,16 @@ uv run pyflakes src          # must stay clean
 
 Needs `ffmpeg` on PATH. Python ≥3.12 (textual-image).
 
+## Release builds
+
+`.github/workflows/build.yml` builds a Linux AppImage and a Windows onefile `.exe` with PyInstaller (entry: `packaging/entry.py`, which calls `multiprocessing.freeze_support()` and puts the bundled ffmpeg first on PATH). Push a `v*` tag to build and attach them to a GitHub release, or run it by hand from the Actions tab. Local Linux build:
+
+```sh
+uv run --with pyinstaller pyinstaller --noconfirm --console --name djacked --paths src --onedir \
+  --collect-all textual --collect-all spotapi --collect-submodules yt_dlp --collect-data librosa --collect-data textual_image \
+  --add-binary "$(which ffmpeg):." packaging/entry.py
+```
+
 ## Dependency gotchas
 
 - `spotapi==1.2.8` is pinned: newer releases are async with different classes. It imports `pymongo`, `redis` and `websockets` without declaring them, so pyproject lists them.

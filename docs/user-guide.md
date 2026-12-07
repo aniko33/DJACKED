@@ -28,6 +28,8 @@ You need three things:
 
 Python 3.12+ is installed by uv automatically if you don't have it.
 
+**Easiest — download a ready-made file** from the [Releases page](https://github.com/aniko33/DJACKED/releases): `DJACKED-x86_64.AppImage` (Linux) or `DJACKED.exe` (Windows, run it in Windows Terminal). Python, uv and ffmpeg are all included; use `./DJACKED-x86_64.AppImage …` or `DJACKED.exe …` wherever this guide says `djacked …`.
+
 **Option A — install the `djacked` command** (recommended for users):
 
 ```sh

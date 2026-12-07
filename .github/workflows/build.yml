@@ -1,0 +1,68 @@
+# Standalone builds: Linux AppImage + Windows .exe, ffmpeg bundled (LGPL build).
+# Runs on version tags (and attaches the files to a GitHub release) or by hand from the Actions tab.
+name: build
+
+on:
+  push:
+    tags: ["v*"]
+    branches: [test-deployment]  # trial runs before merging into main (manual runs need the file on main)
+  workflow_dispatch:
+
+permissions:
+  contents: write  # create the release on tags
+
+env:
+  UV_PYTHON: "3.12"  # oldest supported Python: widest wheel coverage (numba, llvmlite) on both OSes
+  PYI_FLAGS: >-
+    --noconfirm --console --name djacked --paths src
+    --collect-all textual --collect-all spotapi --collect-submodules yt_dlp
+    --collect-data librosa --collect-data textual_image
+
+jobs:
+  linux:
+    runs-on: ubuntu-22.04  # older glibc = the AppImage runs on more distros
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --frozen
+      - name: ffmpeg (static)
+        run: |
+          curl -sL https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-lgpl.tar.xz | tar -xJ
+          mv ffmpeg-master-latest-linux64-lgpl/bin ffmpeg
+      - name: PyInstaller
+        run: uv run --with pyinstaller pyinstaller $PYI_FLAGS --onedir --add-binary ffmpeg/ffmpeg:. --add-binary ffmpeg/ffprobe:. packaging/entry.py
+      - name: AppImage
+        run: |
+          mkdir -p AppDir/usr/bin
+          mv dist/djacked AppDir/usr/bin/
+          cp packaging/AppRun packaging/djacked.desktop packaging/djacked.png AppDir/
+          curl -sLo appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x appimagetool
+          ARCH=x86_64 ./appimagetool --appimage-extract-and-run AppDir DJACKED-x86_64.AppImage
+          ./DJACKED-x86_64.AppImage --appimage-extract-and-run --help  # smoke test
+      - uses: actions/upload-artifact@v4
+        with: {name: DJACKED-linux, path: DJACKED-x86_64.AppImage}
+      - if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with: {files: DJACKED-x86_64.AppImage}
+
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run: {shell: bash}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --frozen
+      - name: ffmpeg
+        run: |
+          curl -sLo ffmpeg.zip https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-lgpl.zip
+          unzip -q ffmpeg.zip && mv ffmpeg-master-latest-win64-lgpl/bin ffmpeg
+      - name: PyInstaller
+        run: uv run --with pyinstaller pyinstaller $PYI_FLAGS --onefile --icon packaging/djacked.png --add-binary ffmpeg/ffmpeg.exe:. --add-binary ffmpeg/ffprobe.exe:. packaging/entry.py
+      - run: mv dist/djacked.exe DJACKED.exe && ./DJACKED.exe --help  # smoke test
+      - uses: actions/upload-artifact@v4
+        with: {name: DJACKED-windows, path: DJACKED.exe}
+      - if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with: {files: DJACKED.exe}

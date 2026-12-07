@@ -2,8 +2,8 @@
 import io
 import json
 import logging
-import multiprocessing.forkserver
 import re
+import sys
 import threading
 from pathlib import Path
 
@@ -964,5 +964,7 @@ class DjackedApp(App):
 def run_tui(source, out, fmt, login, jobs=3):
     """Start the TUI. `login` is a SpotAPI login or None (guest: public playlists only)."""
     # analysis worker processes: start their helpers now, they pass sys.stderr's fd and Textual replaces sys.stderr
-    multiprocessing.forkserver.ensure_running()
+    if sys.platform != "win32":  # Windows has no forkserver (analysis uses spawn there)
+        import multiprocessing.forkserver
+        multiprocessing.forkserver.ensure_running()
     DjackedApp(source, out, fmt, login, jobs).run()

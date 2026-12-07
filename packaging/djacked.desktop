@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=DJACKED
+Comment=Spotify playlists to DJ-ready tagged audio
+Exec=djacked --tui
+Icon=djacked
+Terminal=true
+Categories=AudioVideo;Audio;
