@@ -24,7 +24,7 @@ jobs:
     runs-on: ubuntu-22.04  # older glibc = the AppImage runs on more distros
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.2  # this action publishes no major-only tag
       - run: uv sync --frozen
       - name: ffmpeg (static)
         run: |
@@ -58,7 +58,7 @@ jobs:
       run: {shell: bash}
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.2  # this action publishes no major-only tag
       - run: uv sync --frozen
       - name: ffmpeg
         run: |
