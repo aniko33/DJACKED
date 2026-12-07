@@ -1,8 +1,14 @@
 # DJACKED
 
-**Turn any Spotify playlist into DJ-ready music files — no Spotify Premium needed.**
+**Spend your time mixing, not preparing tracks.**
 
-Paste a playlist link, get tagged audio files with **BPM, key, Camelot** and **energy** — plus beat grids and hot cues you can import into **rekordbox** and **DJUCED**.
+DJACKED is a time-saver for DJs. Preparing a set usually means hours of busywork: hunting down every track, tagging it, finding its BPM and key, setting beat grids and cue points one by one. DJACKED does that for you, in one go:
+
+- **Download**: paste a Spotify playlist link and get every track as a tagged audio file, in the format your gear plays. No Spotify Premium needed.
+- **Analyse**: it finds the **BPM, key (Camelot)** and **energy**, fits the **beat grid** and places **hot cues** on the intro, chorus, bridge and outro.
+- **Ready to play**: import everything into **rekordbox** or **DJUCED** with a single file, then check your USB stick before the gig.
+
+What used to take an evening now runs while you make a coffee. Treat the auto cues as a first draft: a quick listen is still worth it before you play.
 
 ```sh
 djacked https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M

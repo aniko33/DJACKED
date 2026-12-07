@@ -31,6 +31,7 @@
 - [ ] pytest: `fields()` and `tag()` per format (tests/test_core.py covers analysis, matching, parsing)
 
 ## Later (ideas)
+- [ ] Vim motions / bindings (optional mode): `j`/`k` up/down, `gg`/`G` top/bottom (`g`/`G` exist), `ctrl+d`/`ctrl+u` half page, `/` search, `V` visual range select, counts (`5j`). Today `j`/`J` = parallel downloads, `h` = help, `l` = login: move those in vim mode
 - [x] USB Manager tab: drives / any folder → playlists (folders, M3U) → songs with BPM, key, Camelot, cues
 - [ ] USB Manager: copy selected songs / playlists to the stick (+ M3U), read rekordbox `export.pdb` playlists
 - [x] Better matching: YouTube Music "songs" search first (ISRC from ReccoBeats when known), then YouTube, SoundCloud (12/12 official audio on a chart sample)
