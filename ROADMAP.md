@@ -30,10 +30,13 @@
 
 ## Later (ideas)
 - [ ] Better matching: YouTube Music search, ISRC
-- [x] Sort both tables by BPM / key (Camelot) / energy (`s`, or click any DJ column header)
+- [x] Sort both tables by any column (`s` next column, `S` back to # order, or click a header)
+- [x] Analyzer `X`: remove songs downloaded in several formats, pop-up picks the format to keep
+- [x] Footer keys in order of importance
+- [x] Selection: count on the table border, `esc` clears, `n` selects what's left to do, `c` selects Camelot-compatible tracks (harmonic mixing helper), messages say what an action runs on
+- [ ] Selection: `v` range mode (shift+click doesn't work in tmux), `i` invert, keep selection across cache refresh / `X`
 - [ ] Filter the collection ("not on disk", BPM range, key); text search
 - [ ] Refit column widths on terminal resize; keep selection across cache refresh
-- [ ] Harmonic mixing helper: highlight Camelot-compatible tracks for the selected one
 - [ ] M3U playlist alongside the files; Serato / Traktor (NML) / Engine DJ export
 - [ ] Download all playlists in the library in one go; "sync" mode that only fetches new tracks
 - [x] Local estimate of all six DJ features in the analysis when ReccoBeats has no data (Analyzer, grey italic)

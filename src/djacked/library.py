@@ -79,6 +79,26 @@ def installed(out_root):
     return found
 
 
+def duplicates(keys):
+    """Same song in several formats: {"<playlist>/<name>": [file keys]} for names with 2+ files."""
+    groups = {}
+    for k in keys:
+        groups.setdefault(k.rsplit(".", 1)[0], []).append(k)
+    return {name: ks for name, ks in groups.items() if len(ks) > 1}
+
+
+def remove_duplicates(out_root, keys, fmt):
+    """Delete the other formats of every song that has a fmt file; songs without one are left alone.
+    Returns the deleted keys."""
+    out_root = Path(out_root)
+    gone = [k for ks in duplicates(keys).values() if any(k.endswith("." + fmt) for k in ks)
+            for k in ks if not k.endswith("." + fmt)]
+    for k in gone:
+        (out_root / k).unlink(missing_ok=True)
+    update_library(out_root, lambda lib: None)  # drops the deleted files' entries
+    return gone
+
+
 def analyse_files(entries, out_root, progress=None, force=False):
     """Analyse [(key, track)] files (beat grid + hot cues on Intro/Vocal/Chorus/Bridge/Outro) that aren't analysed
     yet and save them in djacked-library.json. progress(done, total, label, error) is called after each one.

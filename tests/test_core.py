@@ -79,3 +79,31 @@ def test_null_key_from_reccobeats():
 
 def test_xml_text_drops_control_chars():
     assert _x("a\x01b\x0bc\td") == "abc\td" and _x(None) == ""
+
+
+def test_remove_duplicates(tmp_path):
+    from djacked.library import duplicates, remove_duplicates
+    keys = ["PL/A - x.mp3", "PL/A - x.flac", "PL/B - y.mp3", "PL/C - z.opus", "PL/C - z.wav", "Other/A - x.flac"]
+    for k in keys:
+        (tmp_path / k).parent.mkdir(exist_ok=True)
+        (tmp_path / k).write_bytes(b"")
+    assert duplicates(keys) == {"PL/A - x": ["PL/A - x.mp3", "PL/A - x.flac"], "PL/C - z": ["PL/C - z.opus", "PL/C - z.wav"]}
+    assert remove_duplicates(tmp_path, keys, "flac") == ["PL/A - x.mp3"]  # C - z has no flac: left alone
+    assert sorted(p.relative_to(tmp_path).as_posix() for p in tmp_path.glob("*/*")) == sorted(set(keys) - {"PL/A - x.mp3"})
+
+
+def test_sort_rows_table_columns():
+    from djacked.tui.app import sort_rows
+    rows = [("b.mp3", {"name": "B", "artists": ["x"], "playlist": "Z"}, None),
+            ("a.flac", {"name": "A", "artists": ["y"], "playlist": "Y"}, {"cues": [(0, "Intro")]})]
+    ext = lambda r: (*r[1:], {"fmt": r[0].rsplit(".")[1]})
+    assert [r[0] for r in sort_rows(rows, "fmt", False, ext)] == ["a.flac", "b.mp3"]
+    assert [r[0] for r in sort_rows(rows, "playlist", True, ext)] == ["b.mp3", "a.flac"]
+    assert [r[0] for r in sort_rows(rows, "cues", False, ext)] == ["a.flac", "b.mp3"]  # no cues = last
+
+
+def test_camelot_match():
+    from djacked.tui.app import camelot_match
+    assert camelot_match((8, "A"), (8, "A")) and camelot_match((8, "A"), (8, "B"))  # same / relative major
+    assert camelot_match((8, "A"), (9, "A")) and camelot_match((12, "B"), (1, "B"))  # ±1, wraps around the wheel
+    assert not camelot_match((8, "A"), (9, "B")) and not camelot_match((8, "A"), (10, "A"))

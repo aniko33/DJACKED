@@ -12,6 +12,7 @@ class SelTable(DataTable):
     BINDINGS = [
         Binding("space", "toggle", "select"),
         Binding("a", "select_all", "all"),
+        Binding("escape", "clear", "clear selection"),
         Binding("shift+down", "extend(1)", "range", show=False),
         Binding("shift+up", "extend(-1)", "range", show=False),
         Binding("shift+pagedown", "extend(20)", "range", show=False),
@@ -33,6 +34,11 @@ class SelTable(DataTable):
     def reset(self):
         """Clear the selection (not the rows)."""
         self.selected, self.anchor, self.base, self.expect = set(), 0, set(), set()
+        self.border_subtitle = ""
+        self.refresh_bindings()
+
+    def check_action(self, action, parameters):
+        return bool(self.selected) if action == "clear" else True  # esc only shows up when something is selected
 
     def _get_row_style(self, row_index, base_style):
         style = super()._get_row_style(row_index, base_style)
@@ -41,6 +47,9 @@ class SelTable(DataTable):
     def changed(self):
         self._clear_caches()  # row renders are cached; the selection isn't part of the cache key
         self.refresh()
+        # selected rows may be scrolled out of sight: keep the count (and the way out) on the border
+        self.border_subtitle = f"{len(self.selected)} selected · esc clears" if self.selected else ""
+        self.refresh_bindings()
         self.post_message(self.Changed(self))
 
     def on_data_table_row_highlighted(self, event):
@@ -69,6 +78,10 @@ class SelTable(DataTable):
     def action_select_all(self):
         self.selected = set() if len(self.selected) == self.row_count else set(range(self.row_count))
         self.base = set(self.selected)
+        self.changed()
+
+    def action_clear(self):
+        self.selected, self.base = set(), set()
         self.changed()
 
     def action_extend(self, step):

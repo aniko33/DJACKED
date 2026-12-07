@@ -25,25 +25,25 @@ from ..analysis import VERSION
 from ..config import FEATURES, FORMATS, SECTION_COLORS, SECTION_TAGS
 from ..download import download, repick
 from ..features import add_features
-from ..library import analyse_files, installed
+from ..library import analyse_files, duplicates, installed, remove_duplicates
 from ..logs import log
 from ..rekordbox import write_rekordbox
 from ..spotify import load, my_playlists, playlist_id
 from ..tracks import best_key, track_file, track_label
 from ..util import Control, Stopped, cache_get, cache_put, cues_text, mmss, safe, save_settings, xml_path
 from .clipboard import clip_get, clip_set
-from .screens import ChooseScreen, ConfirmScreen, FormatMenu, LoginScreen, QuitScreen, SettingsScreen
+from .screens import ChooseScreen, ConfirmScreen, DupesScreen, FormatMenu, LoginScreen, QuitScreen, SettingsScreen
 from .theme import ACCENT, DIM, STATUS, cam_cell, cue_tags, feat_cell, meter, pct
 from .widgets import SelTable
 
 
 FEATURE_KEYS = {short: name for name, short in FEATURES}
-SORT_CYCLE = [None, "bpm", "key", "nrg"]  # what s steps through
-SORTABLE = {"bpm", "key", "cam", "time", "title", "artist", *FEATURE_KEYS}  # headers that sort when clicked
 
 
-def sort_value(col, t, a=None):
-    """Sort value of one column for a track (+ its analysis); None = unknown (always listed last)."""
+def sort_value(col, t, a=None, extra=None):
+    """Sort value of one column for a track (+ its analysis, + table-only columns in extra); None = unknown (listed last)."""
+    if extra and col in extra:
+        return extra[col]
     if col == "bpm":
         return (a or {}).get("bpm") or t["bpm"]
     if col in ("key", "cam"):  # Camelot wheel order 1A 1B 2A …, so neighbours on the wheel sit together
@@ -56,11 +56,20 @@ def sort_value(col, t, a=None):
         return v if v is not None else ((a or {}).get("features") or {}).get(FEATURE_KEYS[col])
     if col in ("title", "artist"):
         return (t["name"] if col == "title" else ", ".join(t["artists"])).casefold() or None
+    if col in ("pl", "playlist"):
+        return (t.get("playlist") or "").casefold() or None
+    if col == "cues":
+        return len(a["cues"]) if a and a.get("cues") else None
     return None
 
 
+def camelot_match(a, b):
+    """Camelot keys (number, letter) that mix: same number (incl. relative major/minor) or ±1 with the same letter."""
+    return a[0] == b[0] or (a[1] == b[1] and (a[0] - b[0]) % 12 in (1, 11))
+
+
 def sort_rows(items, col, reverse, track):
-    """items sorted by column col (track(item) -> (t, a)); stable, unknown values last in both directions."""
+    """items sorted by column col (track(item) -> (t, a, extra)); stable, unknown values last in both directions."""
     vals = [(sort_value(col, *track(x)), x) for x in items]
     known = sorted((p for p in vals if p[0] is not None), key=lambda p: p[0], reverse=reverse)
     return [x for _, x in known] + [x for v, x in vals if v is None]
@@ -127,26 +136,32 @@ class DjackedApp(App):
     BINDINGS = [
         Binding("1", "tab('downloader')", "downloader", show=False),
         Binding("2", "tab('analyzer')", "analyzer", show=False),
+        # order = importance: the footer lists them like this (after the table's own space/a)
         Binding("d", "download", "download"),
-        Binding("A", "analyse", "analyse"),
-        Binding("p", "repick", "re-pick source"),
-        Binding("x", "export", "export xml"),
-        Binding("s", "sort", "sort"),
         Binding("D", "stop", "stop"),
+        Binding("/", "focus_source", "url"),
+        Binding("A", "analyse", "analyse"),
+        Binding("x", "export", "export xml"),
+        Binding("p", "repick", "re-pick source"),
+        Binding("X", "dedupe", "remove duplicates"),
+        Binding("n", "select_new", "select new"),
+        Binding("n", "select_unanalysed", "select not analysed"),
+        Binding("c", "select_harmonic", "select harmonic"),
+        Binding("s", "sort", "sort"),
+        Binding("S", "unsort", "unsort"),
         Binding("f", "cycle_format(1)", "format"),
         Binding("F", "cycle_format(-1)", "format back", show=False),
         Binding("j", "jobs(1)", "parallel"),
         Binding("J", "jobs(-1)", "fewer parallel", show=False),
-        Binding("l", "login", "login"),
         Binding("equals_sign", "settings", "settings"),
-        Binding("/", "focus_source", "url"),
+        Binding("l", "login", "login"),
         Binding("q", "quit", "quit"),
         Binding("ctrl+c", "ctrl_c", "quit", priority=True, show=False),
         Binding("ctrl+v", "paste", "paste", priority=True, show=False),
     ]
 
-    DOWNLOADER = {"download", "stop", "cycle_format", "jobs", "login", "focus_source"}
-    ANALYZER = {"analyse", "export", "repick"}
+    DOWNLOADER = {"download", "stop", "cycle_format", "jobs", "login", "focus_source", "select_new"}
+    ANALYZER = {"analyse", "export", "repick", "dedupe", "select_unanalysed"}
 
     def check_action(self, action, parameters):
         """Each tab only shows (and runs) its own keys."""
@@ -491,8 +506,9 @@ class DjackedApp(App):
     def fill_tracks(self, keep=(), cursor=None):
         """(Re)build the collection rows in the current sort; keep = tracks to leave selected, cursor = track to land on."""
         s = self.sort["tracks"]
-        self.tracks = sort_rows(self.order, *s, lambda t: (t, None)) if s else list(self.order)
         pos = {id(t): i for i, t in enumerate(self.order)}
+        self.tracks = (sort_rows(self.order, *s, lambda t: (t, None, {"n": pos[id(t)], "st": int(id(t) in self.on_disk)}))
+                       if s else list(self.order))
         self.setup_columns(self.multi)
         table = self.query_one("#tracks", SelTable)
         table.reset()
@@ -514,17 +530,57 @@ class DjackedApp(App):
             table.move_cursor(row=cursor)
 
     # --- sorting (both tables) ---
-    def on_data_table_header_selected(self, event):  # click a column header: sort by it, again = reverse
-        s, col = self.sort.get(event.data_table.id), event.column_key.value
-        if col in SORTABLE:
-            self.apply_sort(event.data_table.id, (col, not s[1]) if s and s[0] == col else (col, False))
+    def on_data_table_header_selected(self, event):  # click any column header: sort by it, again = reverse
+        if event.data_table.id in self.sort:
+            s, col = self.sort[event.data_table.id], event.column_key.value
+            self.apply_sort(event.data_table.id, (col, not s[1]) if s and s[0] == col else (col, col in FEATURE_KEYS))
+
+    # --- quick selects (replace the selection) ---
+    def select_rows(self, tid, rows, what):
+        table = self.query_one(f"#{tid}", SelTable)
+        table.selected = table.base = set(rows)
+        table.changed()
+        self.say(f"selected {len(rows)} {what}" + (" · esc clears" if rows else ""))
+
+    def action_select_new(self):
+        """n (Downloader): every track not on disk yet."""
+        self.select_rows("tracks", [i for i, t in enumerate(self.tracks) if id(t) not in self.on_disk], "tracks not on disk")
+
+    def action_select_unanalysed(self):
+        """n (Analyzer): every song not analysed (or analysed by an older version)."""
+        self.select_rows("atable", [i for i, (_, _, a) in enumerate(self.installed) if (a or {}).get("version") != VERSION],
+                         "songs not analysed")
+
+    def action_select_harmonic(self):
+        """c: tracks that mix harmonically with the one under the cursor (Camelot: same number, or ±1 same letter)."""
+        tid = self.sort_tid()
+        rows = [(t, None) for t in self.tracks] if tid == "tracks" else [(t, a) for _, t, a in self.installed]
+        cur = self.query_one(f"#{tid}", SelTable).cursor_row
+        if not 0 <= cur < len(rows):
+            return
+        here = sort_value("cam", *rows[cur])
+        if not here:
+            self.say("this track has no key: nothing to match")
+            return
+        self.select_rows(tid, [i for i, r in enumerate(rows) if (k := sort_value("cam", *r)) and camelot_match(here, k)],
+                         f"tracks that mix with {here[0]}{here[1]} (same number, or ±1 same letter)")
+
+    def sort_tid(self):
+        return "atable" if self.query_one("#tabs", TabbedContent).active == "analyzer" else "tracks"
 
     def action_sort(self):
-        """s: playlist order → bpm → key (Camelot) → energy (high first) → playlist order."""
-        tid = "atable" if self.query_one("#tabs", TabbedContent).active == "analyzer" else "tracks"
+        """s: sort by the next column (left to right, after #); DJ features high first."""
+        tid = self.sort_tid()
+        cols = [c.value for c in self.query_one(f"#{tid}", SelTable).columns][1:]
+        if not cols:  # nothing loaded yet
+            return
         cur = (self.sort[tid] or (None,))[0]
-        nxt = SORT_CYCLE[(SORT_CYCLE.index(cur) + 1) % len(SORT_CYCLE)] if cur in SORT_CYCLE else None
-        self.apply_sort(tid, nxt and (nxt, nxt == "nrg"))
+        nxt = cols[(cols.index(cur) + 1) % len(cols)] if cur in cols else cols[0]
+        self.apply_sort(tid, (nxt, nxt in FEATURE_KEYS))
+
+    def action_unsort(self):
+        """S: back to # order."""
+        self.apply_sort(self.sort_tid(), None)
 
     def apply_sort(self, tid, sort):
         """Re-sort one table, keeping its selection and the row under the cursor."""
@@ -541,9 +597,10 @@ class DjackedApp(App):
             self.fill_tracks({id(rows[r]) for r in table.selected}, cursor)
         else:
             self.fill_analyzer({rows[r][0] for r in table.selected}, cursor and cursor[0])
-        names = {"key": "key (Camelot)", "cam": "key (Camelot)", "nrg": "energy"}
-        self.say(f"sorted by {names.get(sort[0], sort[0])} {'▼' if sort[1] else '▲'} · s: next sort · click a header to sort by it"
-                 if sort else "playlist order")
+        names = {"key": "key (Camelot)", "cam": "key (Camelot)", "st": "on disk", "pl": "playlist", "n": "#",
+                 **{short: name for name, short in FEATURES}}
+        self.say(f"sorted by {names.get(sort[0], sort[0])} {'▼' if sort[1] else '▲'} · s next column · S back to # order"
+                 " · click a header to sort by it, again to reverse" if sort else "in # order")
 
     # --- deck (dj info + cover) ---
     def on_data_table_row_highlighted(self, event):
@@ -613,8 +670,9 @@ class DjackedApp(App):
         """(Re)build the Analyzer rows in the current sort; keep/cursor = file keys to keep selected / land on."""
         table = self.query_one("#atable", SelTable)
         s = self.sort["atable"]
-        self.installed = sort_rows(self.ainstalled, *s, lambda row: row[1:]) if s else list(self.ainstalled)
         pos = {row[0]: i for i, row in enumerate(self.ainstalled)}
+        self.installed = (sort_rows(self.ainstalled, *s, lambda row: (*row[1:], {"#": pos[row[0]], "fmt": Path(row[0]).suffix}))
+                          if s else list(self.ainstalled))
         table.clear(columns=True)  # rebuilt on every visit (reset() only clears the selection)
         table.reset()
         title_w, artist_w = self.text_widths(95)
@@ -654,25 +712,27 @@ class DjackedApp(App):
     def action_analyse(self, xml=False):
         """A: analyse what's missing; if nothing is missing, re-analyse them all. x (xml=True) never re-analyses."""
         if self.installed and not self.exporting:
-            rows = sorted(self.query_one("#atable", SelTable).selected) or list(range(len(self.installed)))
+            selected = sorted(self.query_one("#atable", SelTable).selected)
+            rows = selected or list(range(len(self.installed)))
+            scope = f"{len(rows)} selected" if selected else f"all {len(rows)} songs"
             force = not xml and all((self.installed[r][2] or {}).get("version") == VERSION for r in rows)
             self.exporting = True
             self.busy(True)
             self.head()
-            self.analyse_rows(rows, xml, force)
+            self.analyse_rows(rows, xml, force, scope)
 
     def action_export(self):
         self.action_analyse(xml=True)
 
     @work(thread=True)
-    def analyse_rows(self, rows, xml, force=False):
+    def analyse_rows(self, rows, xml, force=False, scope=""):
         """Worker: analyse the given Analyzer rows, update their cells, optionally write rekordbox.xml."""
         bar, table = self.query_one("#bar", ProgressBar), self.query_one("#atable", SelTable)
 
         def progress(done, total, label, err):
             self.call_from_thread(bar.update, total=total, progress=done)
-            self.call_from_thread(self.say, f"analysing {done}/{total} · {'✘ ' + err if err else '✔'} {label}")
-        self.call_from_thread(self.say, "analysing beat grids & cues…")
+            self.call_from_thread(self.say, f"analysing {done}/{total} ({scope}) · {'✘ ' + err if err else '✔'} {label}")
+        self.call_from_thread(self.say, f"{'exporting' if xml else 'analysing'} {scope}: beat grids & cues…")
         try:
             entries = [self.installed[r][:2] for r in rows]
             lib, failed = analyse_files(entries, self.out, progress, force)
@@ -687,12 +747,12 @@ class DjackedApp(App):
                 self.call_from_thread(table.update_cell, str(r), "cam", cam_cell(t, self.installed[r][2]))
                 for name, col in FEATURES:
                     self.call_from_thread(table.update_cell, str(r), col, feat_cell(t, self.installed[r][2], name))
-            msg = f"analysed {len(entries) - len(failed)}/{len(entries)}"
+            msg = f"analysed {len(entries) - len(failed)}/{len(entries)} ({scope})"
             if xml:
                 path = xml_path(self.out)
                 path.parent.mkdir(parents=True, exist_ok=True)
                 write_rekordbox(lib, Path(self.out), path)
-                msg = f"exported {len(lib)} tracks → {short(path)} (import it in rekordbox / DJUCED)"
+                msg = f"exported {scope} ({len(lib)} tracks in the file) → {short(path)} (import it in rekordbox / DJUCED)"
             self.call_from_thread(self.say, msg + (f" · {len(failed)} failed (see --log)" if failed else ""))
             self.call_from_thread(self.render_ainfo, table.cursor_row)
         except Exception as e:
@@ -701,6 +761,23 @@ class DjackedApp(App):
         self.exporting = False
         self.call_from_thread(self.busy, False)
         self.call_from_thread(self.head)
+
+    def action_dedupe(self):
+        """X: songs on disk in several formats → ask which format to keep, delete the others."""
+        if self.exporting:
+            self.say("removing duplicates waits until the running job is finished")
+            return
+        groups = duplicates([key for key, *_ in self.ainstalled])
+        if not groups:
+            self.say("no duplicates: every song is on disk in one format only")
+            return
+
+        def done(fmt):
+            if fmt:
+                gone = remove_duplicates(self.out, [key for key, *_ in self.ainstalled], fmt)
+                self.refresh_analyzer()
+                self.say(f"kept .{fmt} · deleted {len(gone)} duplicate files")
+        self.push_screen(DupesScreen(groups), done)
 
     def action_repick(self):
         """Wrong upload? Show every candidate for the track under the cursor and replace the file with the pick."""
@@ -749,6 +826,7 @@ class DjackedApp(App):
         elif self.tracks and not self.loading:
             selected = sorted(self.query_one("#tracks", SelTable).selected)
             if selected:
+                self.say(f"downloading the {len(selected)} selected tracks…")
                 self.start_download(selected)
                 return
             new = sum(1 for t in self.tracks if id(t) not in self.on_disk)
@@ -760,7 +838,8 @@ class DjackedApp(App):
                     f"[{DIM}]{len(self.tracks) - new} already on disk are skipped · to pick tracks instead: "
                     f"esc, then space to select[/]")
             self.push_screen(ConfirmScreen("download playlist", body),
-                             lambda yes: self.start_download(list(range(len(self.tracks)))) if yes else None)
+                             lambda yes: (self.say(f"downloading the whole playlist ({new} new tracks)…"),
+                                          self.start_download(list(range(len(self.tracks))))) if yes else None)
 
     def start_download(self, rows):
         self.ctl = Control()

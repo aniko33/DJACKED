@@ -188,6 +188,47 @@ class ChooseScreen(ModalScreen):
         event.stop()
         self.dismiss(None if event.option.id == "skip" else self.cands[int(event.option.id)])
 
+def plural(n, word):
+    return f"{n} {word}{'' if n == 1 else 's'}"
+
+
+class DupesScreen(ModalScreen):
+    """Songs downloaded in several formats: pick the format to keep. Dismisses with it, or None."""
+    BINDINGS = [Binding("escape", "dismiss(None)", "cancel")]
+    CSS = """
+    DupesScreen { align: center middle; background: #000000 60%; }
+    #dupes { width: 76; height: auto; max-height: 24; background: #141414; border: solid #ff5f5f; padding: 0 1; }
+    #dupes > .option-list--option-highlighted { background: #1d3b53; color: #ffffff; text-style: none; }
+    """
+
+    def __init__(self, groups):
+        super().__init__()
+        self.groups = groups
+
+    def compose(self):
+        head = Text.from_markup(f"[b #ff5f5f]{len(self.groups)} songs are on disk in more than one format.[/]\n"
+                                f"Which format do you keep? The other files of those songs are [b]deleted[/].\n"
+                                f"[{DIM}]songs that don't have the chosen format are left alone · esc = cancel[/]\n")
+        opts = [Option(head, disabled=True)]
+        for fmt in FORMATS:
+            have = [ks for ks in self.groups.values() if any(k.endswith("." + fmt) for k in ks)]
+            if have:
+                opts.append(Option(Text.from_markup(
+                    f"keep [b]{FORMATS[fmt][0]}[/]  [{DIM}].{fmt}[/]  ·  {plural(len(have), 'song')}  ·  "
+                    f"[#ff5f5f]deletes {plural(sum(len(ks) - 1 for ks in have), 'file')}[/]"), id=fmt))
+        opts.append(Option(Text.from_markup(f"[{DIM}]✘ cancel[/]"), id="cancel"))
+        yield OptionList(*opts, id="dupes")
+
+    def on_mount(self):
+        box = self.query_one("#dupes", OptionList)
+        box.border_title = "remove duplicates"
+        box.highlighted = 1
+        box.focus()
+
+    def on_option_list_option_selected(self, event):
+        event.stop()
+        self.dismiss(None if event.option.id == "cancel" else event.option.id)
+
 class FormatMenu(ModalScreen):
     """Drop-down of audio formats with their tips, under the format button."""
     BINDINGS = [Binding("escape", "dismiss(None)", "close")]

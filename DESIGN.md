@@ -111,9 +111,9 @@ These were found from screenshots at 200×50 and 120×32 with real data. The bef
 ## Known limits / next ideas
 
 - **Column widths are computed when a table is filled**, not on every resize. Revisit the tab or reload the playlist to refit after resizing the terminal.
-- **Sorting**: `s` steps playlist order → BPM ▲ → key (Camelot wheel order) ▲ → energy ▼; clicking a header sorts by that column, clicking again reverses. The sorted header shows ▲/▼, unknown values (`-`) always go last, `#` keeps the playlist position. Selection and cursor follow the tracks. Sorting is refused while a job runs (jobs address rows by position).
+- **Sorting**: every column sorts. `s` steps to the next column left to right (DJ features start high-first), `S` goes back to `#` order; clicking any header sorts by it, clicking again reverses. The sorted header shows ▲/▼, unknown values (`-`) always go last, `#` keeps the playlist position. Selection and cursor follow the tracks. Sorting is refused while a job runs (jobs address rows by position).
 - **No filtering** yet ("not on disk", BPM range, key). Next step for big playlists (ROADMAP).
 - **Selection is lost when a cached playlist is refreshed** because Spotify changed it.
-- **Wrong matches can only be fixed by deleting the file.** A "re-pick download" action in the Analyzer would help.
+- ~~Wrong matches can only be fixed by deleting the file.~~ Fixed: Analyzer `p` re-picks the source.
 - **Cover art only shows with Kitty/Sixel graphics**; elsewhere the deck is text only (by design, no block-art fallback).
 - **Colour is never the only signal** (✔/✘ symbols, letters for sections, words in the head), so the UI stays readable for colour-blind users and in 256-colour terminals.

@@ -82,12 +82,13 @@ Browse your playlists, pick tracks, download, analyse and export — all from th
 
 | Tab 1: **Downloader** | | Tab 2: **Analyzer** | |
 |---|---|---|---|
-| `/` | paste a playlist link | `A` | analyse (grid, key, hot cues) |
-| `space` · `a` | select track · all | `x` | export `rekordbox.xml` |
-| `d` | download (again = pause) | `p` | pick a different source for a song |
-| `D` | stop | `s` | sort by BPM / key / energy |
-| `f` | change format | | |
-| `=` | settings | `q` | quit |
+| `space` · `a` | select track · all | `space` · `a` | select song · all |
+| `d` | download (again = pause) | `A` | analyse (grid, key, hot cues) |
+| `D` | stop | `x` | export `rekordbox.xml` |
+| `/` | paste a playlist link | `p` | pick a different source for a song |
+| `f` | change format | `X` | remove duplicates (pick the format to keep) |
+
+Both tabs: `n` selects what's left to do (not downloaded / not analysed), `c` selects tracks that mix harmonically with the one under the cursor, `esc` clears the selection, `s` sorts by the next column (or click any column header), `S` goes back to the original order, `=` settings, `q` quit.
 
 The bottom bar always shows which keys work right now.
 
