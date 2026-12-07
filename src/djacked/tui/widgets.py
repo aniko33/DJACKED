@@ -40,7 +40,8 @@ class SelTable(DataTable):
         # anchor row, selection before the range started, rows we moved the cursor to ourselves,
         # a range is being extended, row where a mouse drag started
         self.selected, self.anchor, self.base, self.expect = set(), 0, set(), set()
-        self.ranging, self.drag = False, None
+        self.ranging, self.drag, self.had_selection = False, None, False
+        self.painted = set()  # selection as last drawn
 
     def reset(self):
         """Clear the selection (not the rows)."""
@@ -61,22 +62,37 @@ class SelTable(DataTable):
             return [[Segment(seg.text, (seg.style or Style()) + CURSOR_SELECTED, seg.control) for seg in line] for line in lines]
         return lines
 
+    def selection_info(self):
+        """'6 selected · range from #1' for the app's top line ('' when nothing is selected)."""
+        parts = [f"{len(self.selected)} selected"] if self.selected or self.ranging else []
+        if self.ranging and 0 <= self.anchor < self.row_count:
+            first = str(self.get_row_at(self.anchor)[0])
+            parts.append(f"{'deselecting' if self.erasing() else 'range'} from {'#' if first.isdigit() else ''}{first}")
+        return " · ".join(parts)
+
     def erasing(self):
         """The range started on a selected row: it deselects."""
         return self.anchor in self.base
 
     def changed(self):
-        self._clear_caches()  # row renders are cached; the selection isn't part of the cache key
-        self.refresh()
-        # selected rows may be scrolled out of sight: keep the count, the range start and the way out on the border
-        parts = [f"{len(self.selected)} selected"] if self.selected or self.ranging else []
-        if self.ranging and 0 <= self.anchor < self.row_count:
-            first = str(self.get_row_at(self.anchor)[0])
-            parts.append(f"{'deselecting' if self.erasing() else 'range'} from {'#' if first.isdigit() else ''}{first}")
-        if self.selected:
-            parts.append("esc clears")
-        self.border_subtitle = " · ".join(parts)
-        self.refresh_bindings()
+        # row/line renders are cached without the selection in the key: drop those. Not _clear_caches(): cell renders
+        # already key on the row style (= selection), and re-rendering every visible cell made shift+arrows lag.
+        self._row_render_cache.clear()
+        self._line_cache.clear()
+        # repaint only the rows whose selection changed: a full refresh() sent the whole table to the terminal on every
+        # shift+arrow (~5x the bytes of a plain arrow, which lags through tmux)
+        diff = self.selected ^ self.painted
+        if len(diff) > 100:
+            self.refresh()
+        for row in diff if len(diff) <= 100 else ():
+            self.refresh_row(row)
+        self.painted = set(self.selected)
+        # only touch the border when the selection goes empty <-> not empty: any border change repaints the whole
+        # table (5x the bytes of a plain arrow key, laggy through tmux). The count lives in the app's top line.
+        if bool(self.selected) != self.had_selection:
+            self.had_selection = bool(self.selected)
+            self.border_subtitle = "esc clears selection" if self.selected else ""
+            self.refresh_bindings()  # esc comes and goes in the footer
         self.post_message(self.Changed(self))
 
     def on_data_table_row_highlighted(self, event):

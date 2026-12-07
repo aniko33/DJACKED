@@ -163,7 +163,7 @@ A **✔** next to a track means it's already on disk.
 | Key | Action |
 |-----|--------|
 | `space` | select / unselect a track |
-| `shift+↑` `shift+↓` | select a range; starting on a **selected** row it **deselects** instead (the table border says which, and from which row) |
+| `shift+↑` `shift+↓` | select a range; starting on a **selected** row it **deselects** instead (the top line says which, and from which row) |
 | mouse drag | same as shift+arrows, works in tmux too (where shift+click doesn't) |
 | `shift+pgup` `shift+pgdn` `shift+home` `shift+end` | range by a page / to the top or end |
 | `home` `end` (or `g` `G`) | first / last row |
@@ -174,8 +174,8 @@ A **✔** next to a track means it's already on disk.
 | `d` | download selected (press again to pause / resume) |
 | `D` | stop the download |
 | `s` / `S` | sort by the next / previous column; or click any column header (again = reverse) |
-| `]` | reverse the sort (ascending ↔ descending) |
-| `[` | back to `#` (playlist) order |
+| `[` / `]` | ascending ▲ / descending ▼ (every column starts ascending) |
+| `ctrl+s` | back to `#` (playlist) order |
 | `h` | help: every key, grouped |
 | `f` / `F` | next / previous format |
 | `j` / `J` | more / fewer parallel downloads |
@@ -198,9 +198,9 @@ Lists every song already downloaded to your output folder (from all playlists), 
 | `x` | **export** `rekordbox.xml` (analyses first if needed) |
 | `p` | **re-pick the source** of the song under the cursor (when the wrong upload was downloaded) |
 | `X` | **remove duplicates**: for songs on disk in more than one format, a pop-up asks which format to keep and deletes the others (songs without that format are left alone) |
-| `s` `S` `]` `[` | sort: next / previous column, reverse, back to `#` order (any header can be clicked too) |
+| `s` `S` `[` `]` `ctrl+s` | sort: next / previous column, ascending, descending, back to `#` order (any header can be clicked too) |
 
-`A` and `x` work on the selected songs, or on all of them when none are selected. The table border shows how many rows are selected (even when they're scrolled out of sight), and the status line always says what an action runs on ("3 selected" or "all 120 songs"). The **hot cues** column shows the sections found: **I**ntro, **V**ocal, **C**horus, **B**ridge, **O**utro.
+`A` and `x` work on the selected songs, or on all of them when none are selected. The top line shows how many rows are selected (even when they're scrolled out of sight), and the status line always says what an action runs on ("3 selected" or "all 120 songs"). The **hot cues** column shows the sections found: **I**ntro, **V**ocal, **C**horus, **B**ridge, **O**utro.
 
 ### Settings (`=`)
 

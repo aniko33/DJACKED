@@ -127,9 +127,9 @@ def test_seltable_ranges():
                 t.add_row(str(i + 1))
             t.focus()
             await pilot.press("shift+down", "shift+down")
-            assert t.selected == {0, 1, 2} and "range from #1" in t.border_subtitle
+            assert t.selected == {0, 1, 2} and t.selection_info() == "3 selected · range from #1"
             await pilot.press("up", "shift+down")  # starts on a selected row: deselects
-            assert t.selected == {0} and "deselecting" in t.border_subtitle
+            assert t.selected == {0} and "deselecting from #2" in t.selection_info()
             await pilot.press("end")
             assert t.cursor_row == 9
             await pilot.press("escape")

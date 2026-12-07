@@ -154,8 +154,9 @@ class DjackedApp(App):
         Binding("n", "select_unanalysed", "select not analysed", show=False),
         Binding("c", "select_harmonic", "select harmonic", show=False),
         Binding("S", "sort(-1)", "sort back", show=False),
-        Binding("right_square_bracket", "reverse", "reverse sort", show=False),
-        Binding("left_square_bracket", "unsort", "unsort", show=False),
+        Binding("left_square_bracket", "direction(False)", "ascending", show=False),
+        Binding("right_square_bracket", "direction(True)", "descending", show=False),
+        Binding("ctrl+s", "unsort", "unsort", show=False),
         Binding("F", "cycle_format(-1)", "format back", show=False),
         Binding("j", "jobs(1)", "parallel", show=False),
         Binding("J", "jobs(-1)", "fewer parallel", show=False),
@@ -308,16 +309,20 @@ class DjackedApp(App):
             state = "  ▸ analysing"
         if tab == "analyzer":
             done = sum(1 for *_, a in self.installed if a)
-            n = len(self.query_one("#atable", SelTable).selected)
-            info = f" · analyzer · {len(self.installed)} installed · {done} analysed" + (f" · {n} selected" if n else "")
+            sel = self.query_one("#atable", SelTable).selection_info()
+            info = f" · analyzer · {len(self.installed)} installed · {done} analysed" + (f" · {sel}" if sel else "")
         else:
             info = ""
             if self.tracks:
                 info = f" · {self.title_} · {len(self.tracks)} tracks · {len(self.on_disk)} on disk"
-            n = len(self.query_one("#tracks", SelTable).selected)
-            info += f" · {n} selected" if n else ""
+            sel = self.query_one("#tracks", SelTable).selection_info()
+            info += f" · {sel}" if sel else ""
         self.query_one("#head", Static).update(f"djacked{info}[#f0c674]{state}[/]   [{DIM}]{who}[/]")
-        self.refresh_bindings()  # head() runs on every download/login change: stop/login come and go in the footer
+        # stop/login come and go in the footer; head() also runs on every selection change, and refreshing the bindings
+        # rebuilds the footer, so only when they change
+        if (shown := (bool(self.ctl), bool(self.login))) != getattr(self, "footer_state", None):
+            self.footer_state = shown
+            self.refresh_bindings()
 
     def on_sel_table_changed(self, event):
         if event.table.id in ("tracks", "atable"):
@@ -542,7 +547,7 @@ class DjackedApp(App):
     def on_data_table_header_selected(self, event):  # click any column header: sort by it, again = reverse
         if event.data_table.id in self.sort:
             s, col = self.sort[event.data_table.id], event.column_key.value
-            self.apply_sort(event.data_table.id, (col, not s[1]) if s and s[0] == col else (col, col in FEATURE_KEYS))
+            self.apply_sort(event.data_table.id, (col, not s[1]) if s and s[0] == col else (col, False))
 
     # --- quick selects (replace the selection) ---
     def select_rows(self, tid, rows, what):
@@ -578,25 +583,26 @@ class DjackedApp(App):
         return "atable" if self.query_one("#tabs", TabbedContent).active == "analyzer" else "tracks"
 
     def action_sort(self, step):
-        """s / S: sort by the next / previous column (after #); DJ features start high first."""
+        """s / S: sort by the next / previous column (after #), ascending."""
         tid = self.sort_tid()
         cols = [c.value for c in self.query_one(f"#{tid}", SelTable).columns][1:]
         if not cols:  # nothing loaded yet
             return
         cur = (self.sort[tid] or (None,))[0]
         nxt = cols[(cols.index(cur) + step) % len(cols)] if cur in cols else cols[0 if step > 0 else -1]
-        self.apply_sort(tid, (nxt, nxt in FEATURE_KEYS))
+        self.apply_sort(tid, (nxt, False))
 
-    def action_reverse(self):
-        """]: flip ascending/descending (unsorted: # backwards)."""
+    def action_direction(self, descending):
+        """[ ascending / ] descending, for the sorted column (unsorted: the # column)."""
         tid = self.sort_tid()
         table = self.query_one(f"#{tid}", SelTable)
         if table.columns:
-            s = self.sort[tid]
-            self.apply_sort(tid, (s[0], not s[1]) if s else (next(iter(table.columns)).value, True))
+            col = (self.sort[tid] or (next(iter(table.columns)).value,))[0]
+            if self.sort[tid] != (col, descending):
+                self.apply_sort(tid, (col, descending))
 
     def action_unsort(self):
-        """[: back to # order."""
+        """ctrl+s: back to # order."""
         self.apply_sort(self.sort_tid(), None)
 
     def action_help(self):
@@ -619,7 +625,7 @@ class DjackedApp(App):
             self.fill_analyzer({rows[r][0] for r in table.selected}, cursor and cursor[0])
         names = {"key": "key (Camelot)", "cam": "key (Camelot)", "st": "on disk", "pl": "playlist", "n": "#",
                  **{short: name for name, short in FEATURES}}
-        self.say(f"sorted by {names.get(sort[0], sort[0])} {'▼' if sort[1] else '▲'} · s/S next/previous column · ] reverse · [ # order"
+        self.say(f"sorted by {names.get(sort[0], sort[0])} {'▼' if sort[1] else '▲'} · s/S next/previous column · [ ▲ ] ▼ · ctrl+s # order"
                  if sort else "in # order")
 
     # --- deck (dj info + cover) ---
