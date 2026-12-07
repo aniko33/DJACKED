@@ -31,7 +31,9 @@
 - [ ] pytest: `fields()` and `tag()` per format (tests/test_core.py covers analysis, matching, parsing)
 
 ## Later (ideas)
-- [ ] Better matching: YouTube Music search, ISRC
+- [x] USB Manager tab: drives / any folder → playlists (folders, M3U) → songs with BPM, key, Camelot, cues
+- [ ] USB Manager: copy selected songs / playlists to the stick (+ M3U), read rekordbox `export.pdb` playlists
+- [x] Better matching: YouTube Music "songs" search first (ISRC from ReccoBeats when known), then YouTube, SoundCloud (12/12 official audio on a chart sample)
 - [x] Sort both tables by any column (`s` next column, `S` back to # order, or click a header)
 - [x] Analyzer `X`: remove songs downloaded in several formats, pop-up picks the format to keep
 - [x] Footer: only the main keys (stop/login only when they apply), `h` help lists every key; sort keys `s`/`S` next/previous, `[` ascending, `]` descending, `ctrl+s` original order
@@ -46,6 +48,7 @@
 - [x] Local estimate of all six DJ features in the analysis when ReccoBeats has no data (Analyzer, grey italic)
 - [ ] Better local features (trained model, e.g. essentia), calibrate on more genres than house (valence/liveness/speechiness unverified on real music); show estimates in the Downloader and write them to tags
 - [ ] Smarter auto cues: real vocal detection (source separation), drop/breakdown detection, loop markers on the intro/outro for mixing
-- [ ] Write cues into the file tags too (Serato GEOB markers) for apps that don't read XML
+- [x] Write cues into the file tags too (Serato Markers2: mp3/aiff/wav GEOB, flac, m4a) — not yet checked in Serato
+- [ ] Open a cue-tagged file in Serato / Mixxx and check positions + colours
 - [ ] Optional loudness normalization (ReplayGain tags)
 - [ ] Theme setting

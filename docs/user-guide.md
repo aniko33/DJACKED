@@ -204,6 +204,21 @@ Lists every song already downloaded to your output folder (from all playlists), 
 
 `A` and `x` work on the selected songs, or on all of them when none are selected. The top line shows how many rows are selected (even when they're scrolled out of sight), and the status line always says what an action runs on ("3 selected" or "all 120 songs"). The **hot cues** column shows the sections found: **I**ntro, **V**ocal, **C**horus, **B**ridge, **O**utro.
 
+### Tab 3: USB Manager
+
+Look at what's on a USB stick (or any folder) before a gig.
+
+1. Plug the stick in. It shows up in **drives** (top left) with its free space; your download folder is listed there too. Not there? Press **`r`** to look again, or **`/`** and type any folder path (an SD card, another disk…).
+2. **`enter`** on a drive opens it. The **playlists** list shows:
+   - **★ all songs** on it;
+   - every **M3U / M3U8** playlist (▤);
+   - every **folder** with music in it (the way most DJ sticks, and DJACKED's own downloads, are organised).
+3. Move through the playlists with **`↑↓`**: the songs on the right show title, artist, folder, **BPM, key, Camelot, length, format** and **cues** (✔ = the file has hot cues in its tags, e.g. written by DJACKED's analysis).
+
+Sorting (`s`, `[`, `]`, `ctrl+s`), selection and `c` (harmonic matches) work like in the other tabs.
+
+> A stick exported by rekordbox keeps its playlists in a database (`PIONEER/rekordbox/export.pdb`) that DJACKED doesn't read yet; its music folders are still listed.
+
 ### Settings (`=`)
 
 Log in / out, default format, download folder, export folder. Saved in `~/.config/djacked/settings.json` and also used by the command line.
@@ -239,7 +254,8 @@ For each track DJACKED:
 3. **Key** — detects it from the audio when Spotify doesn't provide one.
 4. **Sections** — splits the track into 4-bar phrases and labels them **Intro, Vocal, Chorus, Bridge, Outro**.
 5. **DJ features** — estimates energy, danceability, etc. when the online database has none (shown in grey italic).
-6. **Hot cues** — one per section (A–H, coloured), plus a memory cue at the same spot for CDJs.
+6. **Hot cues** — one per section (A–H, coloured), plus a memory cue at the same spot for CDJs (in the export).
+7. **Cues in the file** — the hot cues are also written into the file's tags as **Serato markers** (mp3, aiff, wav, flac, m4a), so DJ software that reads Serato tags shows them without any import. Analysed before this existed? Press `A` in the Analyzer to analyse again.
 
 It takes a few seconds per track, 3 at a time. Results are saved in `downloads/djacked-library.json`, so you never analyse the same file twice.
 
@@ -266,13 +282,20 @@ Open `rekordbox.xml` from DJUCED's browser, right-click a playlist → *Import*.
 
 ## 9. How DJACKED finds the audio
 
-For each track it searches YouTube first, then SoundCloud. A result counts as a **sure match** when:
+For each track it searches, in this order:
+
+1. **YouTube Music by ISRC** (the code that identifies the exact recording), when one is known for the track;
+2. **YouTube Music** by artist and title: its "songs" results are the official audio, not videos, lyric videos or covers;
+3. **YouTube** (all videos);
+4. **SoundCloud**.
+
+It stops at the first **sure match**, which is a result where:
 
 - its length is within 30 seconds of the Spotify track,
 - its title contains the song name and the title or uploader contains the artist,
 - it isn't a different version (karaoke, cover, nightcore, sped up, slowed, 8D, live, remix…) unless the Spotify title says so too.
 
-Official "Artist - Topic" uploads are preferred.
+On YouTube, official "Artist - Topic" uploads are preferred. On 12 chart songs, YouTube Music found the official audio every time, where plain YouTube often picked lyric videos from fan channels. It costs about 2–5 seconds per track.
 
 When there is **no** sure match:
 

@@ -14,6 +14,7 @@ import mutagen
 from .analysis import VERSION, analyse, quiet_worker
 from .config import FORMATS, LIBRARY
 from .logs import log
+from .tags import write_cues
 from .tracks import track_file, track_label
 
 
@@ -116,6 +117,11 @@ def analyse_files(entries, out_root, progress=None, force=False):
             k, t = futures[fut]
             try:
                 done[k], err = fut.result(), None
+                if done[k]["cues"]:
+                    try:  # cues in the file too (Serato markers), for apps that don't import rekordbox.xml
+                        write_cues(out_root / k, done[k]["cues"])
+                    except Exception:
+                        log.exception("could not write cues into %s", k)
             except Exception as e:  # unreadable file etc.: exported without grid/cues, retried next time
                 log.exception("analysis failed: %s", k)
                 failed.append(track_label(t))

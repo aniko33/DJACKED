@@ -20,7 +20,9 @@ downloads/
 - 🎵 **Any playlist, any length** — public playlists without an account; your private playlists and **Liked Songs** with a free account
 - 🏷️ **DJ tags** — BPM, key, Camelot, energy, danceability, valence… written into every file, with cover art
 - 💾 **7 formats** — MP3 320k, M4A, AIFF, FLAC, WAV, Opus, WebM
-- 🥁 **Analysis** — beat grid on the kick, key detection, hot cues on Intro / Vocal / Chorus / Bridge / Outro
+- 🥁 **Analysis** — beat grid on the kick, key detection, hot cues on Intro / Vocal / Chorus / Bridge / Outro, also written into the file (Serato markers)
+- 🎯 **Accurate matching** — official audio from YouTube Music first (by ISRC when known), then YouTube and SoundCloud
+- 💽 **USB Manager** — browse the playlists and songs on a USB stick or any folder, with BPM, key and cues
 - 🎛️ **Export** — `rekordbox.xml` with grid, hot cues and playlists for rekordbox and DJUCED
 - 🖥️ **Two ways to use it** — a one-line command, or a full-screen terminal interface
 - ⏯️ **Resumable** — run it again and it continues where it stopped
@@ -87,7 +89,7 @@ djacked --tui
 djacked --tui
 ```
 
-Browse your playlists, pick tracks, download, analyse and export — all from the keyboard.
+Browse your playlists, pick tracks, download, analyse, export and check your USB stick — all from the keyboard. Three tabs: `1` Downloader, `2` Analyzer, `3` USB Manager.
 
 | Tab 1: **Downloader** | | Tab 2: **Analyzer** | |
 |---|---|---|---|
@@ -97,11 +99,11 @@ Browse your playlists, pick tracks, download, analyse and export — all from th
 | `/` | paste a playlist link | `p` | pick a different source for a song |
 | `f` | change format | `X` | remove duplicates (pick the format to keep) |
 
-Both tabs: `n` selects what's left to do (not downloaded / not analysed), `c` selects tracks that mix harmonically with the one under the cursor, `esc` clears the selection, `s` / `S` sort by the next / previous column (or click any column header), `[` ascending, `]` descending, `ctrl+s` back to the original order, `=` settings, `q` quit.
+Tab 3: **USB Manager** — pick a drive (`enter`) or type any folder (`/`); the left list shows its playlists (folders and M3U files), `↑↓` shows their songs with BPM, key, Camelot and whether they carry hot cues. `r` looks for drives again.
+
+Every tab: `n` selects what's left to do (not downloaded / not analysed), `c` selects tracks that mix harmonically with the one under the cursor, `esc` clears the selection, `s` / `S` sort by the next / previous column (or click any column header), `[` ascending, `]` descending, `ctrl+s` back to the original order, `=` settings, `q` quit.
 
 Press **`h`** for the full list of keys. The bottom bar shows only the main ones.
-
-The bottom bar always shows which keys work right now.
 
 ## Import into rekordbox or DJUCED
 
@@ -120,7 +122,7 @@ The bottom bar always shows which keys work right now.
 
 **Do I need Spotify Premium?** No. A free account is only needed for private playlists and Liked Songs.
 
-**Where does the audio come from?** Spotify gives the track list and metadata; the audio is found on YouTube (and SoundCloud as a fallback) and matched by title, artist and length. When it isn't sure, the interface lets you choose.
+**Where does the audio come from?** Spotify gives the track list and metadata; the audio is found on YouTube Music (the official audio, by ISRC when known), then YouTube and SoundCloud, and matched by title, artist and length. When it isn't sure, the interface lets you choose.
 
 **Is my password safe?** DJACKED never asks for it. `--login` copies your existing Spotify browser login, and stores it only on your computer.
 

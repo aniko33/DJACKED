@@ -5,6 +5,7 @@ import glob
 import queue
 import re
 import subprocess
+import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -47,8 +48,25 @@ def search_audio(site, query, duration_s):
     return sorted(found, key=lambda c: abs(c["duration"] - duration_s))
 
 
+def search_ytmusic(query, top=4):
+    """YouTube Music 'songs' search: official audio first (not videos, lyric videos or covers). Yields candidates
+    lazily: search results carry no length/artist, so each one is looked up (no download) only when needed."""
+    # playlistend: without it yt-dlp pages through every result (~17 s) though only the first few are used
+    opts = {"logger": YtdlpLogger(), "quiet": True, "no_warnings": True, "noprogress": True, "noplaylist": True,
+            "extract_flat": "in_playlist", "ignoreerrors": True, "playlistend": top}
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        url = f"https://music.youtube.com/search?q={urllib.parse.quote(query)}#songs"
+        entries = (ydl.extract_info(url, download=False) or {}).get("entries") or []
+        for e in [e for e in entries if e and e.get("url")][:top]:
+            info = ydl.extract_info(e["url"], download=False, process=False) or {}
+            if info.get("duration"):
+                yield {"url": e["url"], "title": info.get("title") or "?",
+                       "by": info.get("artist") or info.get("uploader") or info.get("channel") or "?",
+                       "duration": float(info["duration"]), "source": "YouTube Music"}
+
+
 def find_audio(t, out_base, fmt, hook=None, choose=None, ask=False):
-    """Find and download a track: YouTube first, SoundCloud as fallback. A sure match is within 30 s of Spotify's
+    """Find and download a track: YouTube Music (by ISRC, then by name), then YouTube, then SoundCloud. A sure match is within 30 s of Spotify's
     length (longer/shorter = live, extended, other edit) and has the song name in its title. Without one,
     choose(candidates) lets the user pick (TUI; returns one or None = skip); without choose, the closest length
     within 30 s is taken. ask=True: always let choose() pick. Saves out_base.<fmt>; returns the candidate used, or None."""
@@ -60,16 +78,25 @@ def find_audio(t, out_base, fmt, hook=None, choose=None, ask=False):
     def sure(c):  # empty name/artist (symbols only): that check passes
         return (abs(c["duration"] - dur) <= 30 and name in _norm(c["title"]) and not other_version(c, t)
                 and (by in _norm(c["title"] + c["by"]) or c["by"] == "?"))  # same title, other artist = other song
-    seen = []
-    for site, query in (("ytsearch8", f"{artists} - {t['name']} audio"), ("scsearch6", f"{artists} {t['name']}")):
-        found = search_audio(site, query, dur)
-        seen += found
-        # official "Artist - Topic" uploads (the label's own audio) first
-        for c in [] if ask else sorted(filter(sure, found), key=lambda c: not c["by"].endswith(" - Topic")):
-            if fetch_audio(c, out_base, fmt, hook):
-                return c
+    searches = [("ytmusic", t["isrc"])] if t.get("isrc") else []  # the ISRC names the exact recording
+    searches += [("ytmusic", f"{artists} {t['name']}"), ("ytsearch8", f"{artists} - {t['name']} audio"),
+                 ("scsearch6", f"{artists} {t['name']}")]
+    seen, tried = [], set()
+    for site, query in searches:
+        if site == "ytmusic":
+            # lazy, in YouTube Music's own (good) order; an ISRC is the exact recording or nothing: only its first hit
+            found = search_ytmusic(query, top=1 if query == t.get("isrc") else 4)
+        else:  # official "Artist - Topic" uploads (the label's own audio) first, then the closest length
+            found = sorted(search_audio(site, query, dur), key=lambda c: not c["by"].endswith(" - Topic"))
+        for c in found:
+            seen.append(c)
+            if not ask and c["url"] not in tried and sure(c):
+                tried.add(c["url"])
+                if fetch_audio(c, out_base, fmt, hook):
+                    return c
     # plausible versions only (an extended mix can be minutes longer); hour-long DJ mixes are never the track
-    seen = sorted((c for c in seen if dur / 2 <= c["duration"] <= dur * 2 + 60), key=lambda c: abs(c["duration"] - dur))
+    seen = sorted((c for c in {c["url"]: c for c in seen}.values() if dur / 2 <= c["duration"] <= dur * 2 + 60),
+                  key=lambda c: abs(c["duration"] - dur))
     if choose:
         pick = choose(seen[:10]) if seen else None
         return pick if pick and fetch_audio(pick, out_base, fmt, hook) else None

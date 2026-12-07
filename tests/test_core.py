@@ -135,3 +135,67 @@ def test_seltable_ranges():
             await pilot.press("escape")
             assert not t.selected and t.border_subtitle == ""
     asyncio.run(run())
+
+
+def _parse_serato_markers2(data):
+    """Independent decoder (serato-tags' parse logic): [(index, ms, (r, g, b), name)]."""
+    import base64, struct
+    assert data[:2] == b"\x01\x01"
+    b64 = data[2:data.index(b"\x00", 2)].replace(b"\n", b"")
+    body = base64.b64decode(b64 + (b"A==" if len(b64) % 4 == 1 else b"=" * (-len(b64) % 4)))
+    assert body[:2] == b"\x01\x01"
+    pos, cues = 2, []
+    while body[pos:pos + 1] != b"\x00":
+        end = body.index(b"\x00", pos)
+        name = body[pos:end].decode()
+        (size,) = struct.unpack(">I", body[end + 1:end + 5])
+        d = body[end + 5:end + 5 + size]
+        pos = end + 5 + size
+        if name == "CUE":
+            cues.append((d[1], struct.unpack(">I", d[2:6])[0], tuple(d[7:10]), d[12:d.index(b"\x00", 12)].decode()))
+    return cues
+
+
+def test_serato_cues(tmp_path):
+    import base64, shutil, subprocess
+    import pytest
+    from mutagen import File
+    from djacked.tags import SERATO_ENVELOPE, serato_markers2, write_cues
+    cues = [[0.0, "Intro"], [31.25, "Vocal"], [62.5, "Chorus"], [200.123, "Outro"]]
+    want = [(0, 0, (0x5f, 0x87, 0xaf), "Intro"), (1, 31250, (0x5f, 0xd7, 0xaf), "Vocal"),
+            (2, 62500, (0xff, 0x9f, 0x43), "Chorus"), (3, 200123, (0x5f, 0x87, 0xaf), "Outro")]
+    data = serato_markers2(cues)
+    assert len(data) >= 470 and _parse_serato_markers2(data) == want
+    if not shutil.which("ffmpeg"):
+        pytest.skip("needs ffmpeg")
+    for fmt in ("mp3", "aiff", "wav", "flac", "m4a"):
+        f = tmp_path / f"x.{fmt}"
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=d=1", str(f)], check=True)
+        assert write_cues(f, cues) and write_cues(f, cues)  # twice: replaced, not duplicated
+        tags = File(f).tags
+        if fmt in ("mp3", "aiff", "wav"):
+            frames = tags.getall("GEOB:Serato Markers2")
+            assert len(frames) == 1
+            raw = frames[0].data
+        else:
+            v = tags["SERATO_MARKERS_V2"][0] if fmt == "flac" else bytes(tags["----:com.serato.dj:markersv2"][0])
+            raw = base64.b64decode(v)
+            assert raw.startswith(SERATO_ENVELOPE)
+            raw = raw[len(SERATO_ENVELOPE):]
+        assert _parse_serato_markers2(raw) == want, fmt
+    assert not write_cues(tmp_path / "x.opus", cues)
+
+
+def test_usb_scan(tmp_path):
+    from djacked.usb import camelot, scan
+    assert [camelot(k) for k in ("Am", "C", "Ebm", "F# minor", "8a", "nope")] == ["8A", "8B", "2A", "11A", "8A", ""]
+    (tmp_path / "House").mkdir()
+    (tmp_path / "PIONEER").mkdir()
+    for f in ("House/A - x.mp3", "House/B - y.flac", "top.wav", "PIONEER/skip.mp3", "House/._A - x.mp3"):
+        (tmp_path / f).write_bytes(b"")
+    (tmp_path / "set.m3u8").write_text("#EXTM3U\nHouse/B - y.flac\nmissing.mp3\n")
+    lists, rekordbox = scan(tmp_path)
+    got = {name: [p.relative_to(tmp_path).as_posix() for p in songs] for name, songs in lists}
+    assert got == {"★ all songs": ["House/A - x.mp3", "House/B - y.flac", "top.wav"], "▤ set": ["House/B - y.flac"],
+                   "(top folder)": ["top.wav"], "House": ["House/A - x.mp3", "House/B - y.flac"]}
+    assert not rekordbox

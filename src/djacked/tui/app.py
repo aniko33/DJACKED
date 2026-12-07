@@ -14,7 +14,7 @@ from rich.text import Text
 from textual import work
 from textual.app import App
 from textual.binding import Binding
-from textual.containers import Horizontal
+from textual.containers import Horizontal, Vertical
 from textual.widgets import Footer, Input, ProgressBar, Static, TabbedContent, TabPane
 from textual_image.renderable import Image as AutoRenderable
 from textual_image.renderable.sixel import Image as SixelRenderable
@@ -30,6 +30,7 @@ from ..logs import log
 from ..rekordbox import write_rekordbox
 from ..spotify import load, my_playlists, playlist_id
 from ..tracks import best_key, track_file, track_label
+from ..usb import drives, scan, song_info
 from ..util import Control, Stopped, cache_get, cache_put, cues_text, mmss, safe, save_settings, xml_path
 from .clipboard import clip_get, clip_set
 from .screens import ChooseScreen, ConfirmScreen, DupesScreen, HelpScreen, FormatMenu, LoginScreen, QuitScreen, SettingsScreen
@@ -117,6 +118,15 @@ class DjackedApp(App):
     #main {{ height: 1fr; }}
     #ainfo {{ height: auto; max-height: 10; background: #0c0c0c; border: solid #303030; border-title-color: #808080; padding: 0 1; }}
     #atable {{ height: 1fr; }}
+    #usbbar {{ height: 1; margin-top: 1; }}
+    #usbpath {{ border: none; height: 1; padding: 0 1; width: 1fr; background: #141414; color: #e4e4e4; }}
+    #usbpath:focus {{ background: #1c1c1c; }}
+    #usbpath > .input--placeholder {{ color: {DIM}; }}
+    #usbmain {{ height: 1fr; }}
+    #usbleft {{ width: 36; }}
+    #drives {{ height: auto; max-height: 10; }}
+    #usblists {{ height: 1fr; }}
+    #usbsongs {{ width: 1fr; }}
     SelTable {{ background: #0c0c0c; border: solid #303030; border-title-color: #808080; }}
     SelTable:focus {{ border: solid {ACCENT}; border-title-color: {ACCENT}; }}
     SelTable > .datatable--header {{ background: #141414; color: #808080; text-style: none; }}
@@ -136,11 +146,14 @@ class DjackedApp(App):
     BINDINGS = [
         Binding("1", "tab('downloader')", "downloader", show=False),
         Binding("2", "tab('analyzer')", "analyzer", show=False),
+        Binding("3", "tab('usb')", "usb manager", show=False),
         # footer = the few keys of the main flow, in order of importance (after the table's space/a/esc);
         # stop and login only show when they apply. Everything else is listed in the help (h).
         Binding("d", "download", "download"),
         Binding("D", "stop", "stop"),
         Binding("/", "focus_source", "url"),
+        Binding("/", "focus_usbpath", "path"),
+        Binding("r", "usb_rescan", "rescan"),
         Binding("A", "analyse", "analyse"),
         Binding("x", "export", "export xml"),
         Binding("s", "sort(1)", "sort"),
@@ -167,6 +180,7 @@ class DjackedApp(App):
 
     DOWNLOADER = {"download", "stop", "cycle_format", "jobs", "login", "focus_source", "select_new"}
     ANALYZER = {"analyse", "export", "repick", "dedupe", "select_unanalysed"}
+    USB = {"focus_usbpath", "usb_rescan"}
 
     def check_action(self, action, parameters):
         """Each tab only shows (and runs) its own keys; stop only while downloading, login only as a guest."""
@@ -174,12 +188,12 @@ class DjackedApp(App):
             return False
         if action == "login" and self.login:
             return False
-        if action in self.DOWNLOADER | self.ANALYZER:
-            try:
-                tab = self.query_one("#tabs", TabbedContent).active
-            except Exception:  # not composed yet
-                return True
-            return tab == ("downloader" if action in self.DOWNLOADER else "analyzer")
+        for name, actions in (("downloader", self.DOWNLOADER), ("analyzer", self.ANALYZER), ("usb", self.USB)):
+            if action in actions:
+                try:
+                    return self.query_one("#tabs", TabbedContent).active == name
+                except Exception:  # not composed yet
+                    return True
         return True
 
     def action_tab(self, name):
@@ -190,6 +204,12 @@ class DjackedApp(App):
         if event.pane.id == "analyzer":
             self.refresh_analyzer()
             self.query_one("#atable", SelTable).focus()
+        elif event.pane.id == "usb":
+            self.refresh_drives()
+            self.query_one("#usbsongs" if self.usb_root else "#drives", SelTable).focus()
+            self.head()
+            if self.usb_root:
+                self.say(f"{short(self.usb_root)} · ↑↓ in the playlists shows their songs · enter on a drive or / opens another")
         else:
             self.say(self.idle_message())
         self.head()
@@ -208,7 +228,10 @@ class DjackedApp(App):
         self.covers = {}  # url -> PIL image
         self.multi = False  # several playlists loaded (adds a playlist column)
         self.order = []  # collection in playlist order (self.tracks is the sorted view the table shows)
-        self.sort = {"tracks": None, "atable": None}  # table id -> (column key, descending) or None
+        self.sort = {"tracks": None, "atable": None, "usbsongs": None}  # table id -> (column key, descending) or None
+        # USB Manager: drives shown, open drive/folder, its playlists, songs of the open playlist (sorted view + order)
+        self.drive_rows, self.usb_root, self.usb_lists, self.usb_songs, self.usb_order = [], None, [], [], []
+        self.usb_meta, self.usb_gen = {}, 0  # song_info per path (tags are slow on USB sticks); stale-worker guard
 
     def compose(self):
         yield Static(id="head")
@@ -227,6 +250,14 @@ class DjackedApp(App):
             with TabPane("2 Analyzer", id="analyzer"):
                 yield Static(id="ainfo")
                 yield SelTable(id="atable")
+            with TabPane("3 USB Manager", id="usb"):
+                with Horizontal(id="usbbar"):
+                    yield Input(placeholder="› drive or folder path   (enter = open)", id="usbpath")
+                with Horizontal(id="usbmain"):
+                    with Vertical(id="usbleft"):
+                        yield SelTable(id="drives", show_header=False)
+                        yield SelTable(id="usblists", show_header=False)
+                    yield SelTable(id="usbsongs")
         with Horizontal(id="bottom"):
             yield ProgressBar(id="bar", show_eta=False)
             yield Static(id="status")
@@ -234,6 +265,8 @@ class DjackedApp(App):
 
     def on_mount(self):
         self.query_one("#playlists", SelTable).add_column("playlist", key="name")
+        self.query_one("#drives", SelTable).add_column("drive", key="name")
+        self.query_one("#usblists", SelTable).add_column("playlist", key="name")
         self.setup_columns(multi=False)
         self.query_one("#deck").border_title = "deck"
         self.query_one("#ainfo").border_title = "track"
@@ -307,7 +340,11 @@ class DjackedApp(App):
         state = ("  ‖ paused · d resume · D stop" if self.ctl.paused else "  ▸ downloading · d pause · D stop") if self.ctl else ""
         if self.exporting:
             state = "  ▸ analysing"
-        if tab == "analyzer":
+        if tab == "usb":
+            sel = self.query_one("#usbsongs", SelTable).selection_info()
+            info = (f" · usb · {short(self.usb_root)} · {len(self.usb_lists) - 1} playlists · {len(self.usb_lists[0][1])} songs"
+                    if self.usb_root and self.usb_lists else " · usb · pick a drive or type a folder (/)") + (f" · {sel}" if sel else "")
+        elif tab == "analyzer":
             done = sum(1 for *_, a in self.installed if a)
             sel = self.query_one("#atable", SelTable).selection_info()
             info = f" · analyzer · {len(self.installed)} installed · {done} analysed" + (f" · {sel}" if sel else "")
@@ -325,9 +362,9 @@ class DjackedApp(App):
             self.refresh_bindings()
 
     def on_sel_table_changed(self, event):
-        if event.table.id in ("tracks", "atable"):
+        if event.table.id in ("tracks", "atable", "usbsongs"):
             self.head()
-        else:
+        elif event.table.id == "playlists":
             n = len(event.table.selected)
             event.table.border_title = f"browser · {n} sel · ⏎ load" if n else f"browser · {len(self.library)}"
 
@@ -419,6 +456,9 @@ class DjackedApp(App):
         self.push_screen(SettingsScreen(self.fmt, self.out), done)
 
     def on_data_table_row_selected(self, event):  # enter (or click on the highlighted row)
+        if event.data_table.id == "drives" and 0 <= event.cursor_row < len(self.drive_rows):
+            self.open_usb(self.drive_rows[event.cursor_row])
+            return
         if event.data_table.id != "playlists" or not self.library:
             return
         box = event.data_table
@@ -428,6 +468,12 @@ class DjackedApp(App):
     def on_input_submitted(self, event):
         if event.input.id == "source" and event.value.strip():
             self.load_sources([event.value.strip()])
+        elif event.input.id == "usbpath" and event.value.strip():
+            path = Path(event.value.strip()).expanduser()
+            if path.is_dir():
+                self.open_usb(path)
+            else:
+                self.say(f"not a folder: {event.value.strip()}")
 
     def action_focus_source(self):
         self.query_one("#source", Input).focus()
@@ -568,7 +614,8 @@ class DjackedApp(App):
     def action_select_harmonic(self):
         """c: tracks that mix harmonically with the one under the cursor (Camelot: same number, or ±1 same letter)."""
         tid = self.sort_tid()
-        rows = [(t, None) for t in self.tracks] if tid == "tracks" else [(t, a) for _, t, a in self.installed]
+        rows = {"tracks": [(t, None) for t in self.tracks], "usbsongs": [(t, None) for t in self.usb_songs]}.get(
+            tid) or [(t, a) for _, t, a in self.installed]
         cur = self.query_one(f"#{tid}", SelTable).cursor_row
         if not 0 <= cur < len(rows):
             return
@@ -580,7 +627,7 @@ class DjackedApp(App):
                          f"tracks that mix with {here[0]}{here[1]} (same number, or ±1 same letter)")
 
     def sort_tid(self):
-        return "atable" if self.query_one("#tabs", TabbedContent).active == "analyzer" else "tracks"
+        return {"analyzer": "atable", "usb": "usbsongs"}.get(self.query_one("#tabs", TabbedContent).active, "tracks")
 
     def action_sort(self, step):
         """s / S: sort by the next / previous column (after #), ascending."""
@@ -610,17 +657,19 @@ class DjackedApp(App):
 
     def apply_sort(self, tid, sort):
         """Re-sort one table, keeping its selection and the row under the cursor."""
-        if (self.ctl if tid == "tracks" else self.exporting):  # running jobs address rows by position
+        if {"tracks": self.ctl, "atable": self.exporting}.get(tid):  # running jobs address rows by position
             self.say("sorting waits until the running job is finished")
             return
         table = self.query_one(f"#{tid}", SelTable)
-        rows = self.tracks if tid == "tracks" else self.installed
+        rows = {"tracks": self.tracks, "atable": self.installed, "usbsongs": self.usb_songs}[tid]
         if not rows:
             return
         cursor = rows[table.cursor_row] if 0 <= table.cursor_row < len(rows) else None
         self.sort[tid] = sort
         if tid == "tracks":
             self.fill_tracks({id(rows[r]) for r in table.selected}, cursor)
+        elif tid == "usbsongs":
+            self.fill_usb_songs({id(rows[r]) for r in table.selected}, cursor)
         else:
             self.fill_analyzer({rows[r][0] for r in table.selected}, cursor and cursor[0])
         names = {"key": "key (Camelot)", "cam": "key (Camelot)", "st": "on disk", "pl": "playlist", "n": "#",
@@ -628,8 +677,105 @@ class DjackedApp(App):
         self.say(f"sorted by {names.get(sort[0], sort[0])} {'▼' if sort[1] else '▲'} · s/S next/previous column · [ ▲ ] ▼ · ctrl+s # order"
                  if sort else "in # order")
 
+    # --- USB Manager: drives / any folder → playlists (folders, M3U) → songs ---
+    def refresh_drives(self):
+        """List mounted external drives, plus the download folder (to look at your own library the same way)."""
+        table = self.query_one("#drives", SelTable)
+        found = drives()
+        self.drive_rows = [p for _, p, _ in found] + [Path(self.out)]
+        table.clear()
+        table.reset()
+        for label, _, usage in found:
+            table.add_row(Text.assemble((label, "bold"), "  ", (usage, DIM)))
+        table.add_row(Text.assemble(("⌂ ", DIM), short(self.out), ("  download folder", DIM)))
+        table.border_title = f"drives · {len(found)}" if found else "drives · none plugged in"
+        if not self.usb_root:
+            self.say(("enter opens a drive · / types any folder (a mounted SD card, another disk…)" if found else
+                      "no external drive found: plug one in and press r, or type a folder with /"))
+
+    def action_usb_rescan(self):
+        self.refresh_drives()
+        if self.usb_root:
+            self.open_usb(self.usb_root)
+
+    def action_focus_usbpath(self):
+        self.query_one("#usbpath", Input).focus()
+
+    @work(thread=True, exclusive=True, group="usbscan")
+    def open_usb(self, root):
+        """Worker: find the playlists on a drive/folder, then show 'all songs'."""
+        self.usb_gen += 1
+        self.call_from_thread(self.say, f"scanning {short(root)}…")
+        try:
+            lists, rekordbox = scan(root)
+        except OSError as e:
+            self.call_from_thread(self.say, f"can't read {short(root)}: {e}")
+            return
+
+        def show():
+            self.usb_root, self.usb_lists = Path(root), lists
+            box = self.query_one("#usblists", SelTable)
+            box.clear()
+            box.reset()
+            for name, songs in lists:
+                box.add_row(Text.assemble(name, (f"  {len(songs)}", DIM)))
+            box.border_title = f"playlists · {short(root)}"
+            self.head()
+            self.say(f"{len(lists) - 1} playlists, {len(lists[0][1])} songs"
+                     + (" · rekordbox export found: its own playlists (export.pdb) aren't read, its folders are" if rekordbox else "")
+                     + " · ↑↓ in the playlists shows their songs")
+            box.move_cursor(row=0)
+            self.show_usb_list(0)
+            box.focus()
+        self.call_from_thread(show)
+
+    @work(thread=True, exclusive=True, group="usbsongs")
+    def show_usb_list(self, index):
+        """Worker: read the tags of one playlist's songs (cached per file) and show them."""
+        self.usb_gen += 1
+        gen, songs = self.usb_gen, self.usb_lists[index][1]
+        todo = [s for s in songs if str(s) not in self.usb_meta]
+        for i, s in enumerate(todo, 1):
+            if gen != self.usb_gen:  # another playlist was picked meanwhile
+                return
+            self.usb_meta[str(s)] = song_info(s)
+            if i % 50 == 0:
+                self.call_from_thread(self.say, f"reading tags {i}/{len(todo)}…")
+
+        def show():
+            if gen == self.usb_gen:
+                self.usb_order = [self.usb_meta[str(s)] for s in songs]
+                self.fill_usb_songs()
+                self.query_one("#usbsongs", SelTable).border_title = f"songs · {self.usb_lists[index][0]} · {len(songs)}"
+                self.head()
+        self.call_from_thread(show)
+
+    def fill_usb_songs(self, keep=(), cursor=None):
+        """(Re)build the songs table in the current sort; keep/cursor = song dicts (by identity)."""
+        table = self.query_one("#usbsongs", SelTable)
+        s = self.sort["usbsongs"]
+        pos = {id(t): i for i, t in enumerate(self.usb_order)}
+        self.usb_songs = (sort_rows(self.usb_order, *s, lambda t: (t, None, {"n": pos[id(t)], "fmt": t["fmt"], "cues": int(t["cues"])}))
+                          if s else list(self.usb_order))
+        table.clear(columns=True)
+        table.reset()
+        title_w, artist_w = self.text_widths(70, panes=38)
+        for label, key, w in (("#", "n", None), ("title", "title", title_w), ("artist", "artist", artist_w), ("folder", "pl", 16),
+                              ("bpm", "bpm", None), ("key", "key", None), ("cam", "cam", None), ("time", "time", None),
+                              ("fmt", "fmt", None), ("cues", "cues", None)):
+            self.col(table, label, key, w)
+        for i, t in enumerate(self.usb_songs):
+            table.add_row(str(pos[id(t)] + 1), t["name"], ", ".join(t["artists"]), t.get("playlist", ""),
+                          f"{t['bpm']:.0f}" if t["bpm"] else "-", t["key"] or "-", cam_cell(t),
+                          mmss(t["duration"]) if t["duration"] else "-", t["fmt"], STATUS["ok"] if t["cues"] else "-", key=str(i))
+        self.restore(table, [i for i, t in enumerate(self.usb_songs) if id(t) in keep],
+                     next((i for i, t in enumerate(self.usb_songs) if t is cursor), None))
+
     # --- deck (dj info + cover) ---
     def on_data_table_row_highlighted(self, event):
+        if event.data_table.id == "usblists" and 0 <= event.cursor_row < len(self.usb_lists):
+            self.show_usb_list(event.cursor_row)
+            return
         if event.data_table.id == "tracks" and self.tracks and event.row_key is not None:
             self.render_deck(self.tracks[event.cursor_row])
         elif event.data_table.id == "atable" and self.installed and event.row_key is not None:

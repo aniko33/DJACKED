@@ -1,16 +1,17 @@
 """Write title/artist/cover and DJ tags (BPM, key, Camelot, energy, ...) into every supported format."""
 import base64
+import struct
 import subprocess
 
 import requests
 from mutagen.aiff import AIFF
 from mutagen.flac import FLAC, Picture
-from mutagen.id3 import APIC, COMM, ID3, TALB, TBPM, TDRC, TIT2, TKEY, TPE1, TPE2, TPOS, TRCK, TXXX
+from mutagen.id3 import APIC, COMM, GEOB, ID3, ID3NoHeaderError, TALB, TBPM, TDRC, TIT2, TKEY, TPE1, TPE2, TPOS, TRCK, TSRC, TXXX
 from mutagen.mp4 import MP4, MP4Cover, MP4FreeForm
 from mutagen.oggopus import OggOpus
 from mutagen.wave import WAVE
 
-from .config import FEATURES
+from .config import FEATURES, SECTION_COLORS
 from .logs import log
 
 
@@ -24,15 +25,15 @@ def fields(t):
         "TRACKNUMBER": str(t["track_number"] or ""), "DISCNUMBER": str(t["disc"] or ""), "DATE": t["date"],
         "BPM": str(round(t["bpm"])) if t["bpm"] else "", "INITIALKEY": t["key"], "CAMELOT": t["camelot"],
         "COMMENT": summary,  # rekordbox/Serato show the comment column: camelot + energy at a glance
-        "SPOTIFY_URL": f"https://open.spotify.com/track/{t['id']}", **feats,
+        "SPOTIFY_URL": f"https://open.spotify.com/track/{t['id']}", "ISRC": t.get("isrc", ""), **feats,
     }
     return {k: v for k, v in out.items() if v}
 
 
 MP4_ATOMS = {"TITLE": "\xa9nam", "ARTIST": "\xa9ART", "ALBUM": "\xa9alb", "ALBUMARTIST": "aART", "DATE": "\xa9day",
-             "COMMENT": "\xa9cmt"}
+             "COMMENT": "\xa9cmt"}  # ISRC goes to the iTunes freeform "ISRC" atom like other custom tags
 ID3_FRAMES = {"TITLE": TIT2, "ARTIST": TPE1, "ALBUM": TALB, "ALBUMARTIST": TPE2, "TRACKNUMBER": TRCK,
-              "DISCNUMBER": TPOS, "DATE": TDRC, "BPM": TBPM, "INITIALKEY": TKEY}
+              "DISCNUMBER": TPOS, "DATE": TDRC, "BPM": TBPM, "INITIALKEY": TKEY, "ISRC": TSRC}
 
 
 def tag(path, t, fmt):
@@ -97,3 +98,56 @@ def tag(path, t, fmt):
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(path), "-map", "0", "-c", "copy", *meta, str(out)],
                        check=True, capture_output=True)
         out.replace(path)
+
+
+# --- hot cues in the file itself (Serato "Markers2"), for apps that don't read rekordbox.xml ---
+# Format reverse-engineered by github.com/Holzhaus/serato-tags and Mixxx (SeratoMarkers2). Not checked in Serato yet.
+SERATO_ENVELOPE = b"application/octet-stream\x00\x00Serato Markers2\x00"  # FLAC / MP4 wrap the GEOB content in this
+
+
+def serato_markers2(cues):
+    """GEOB 'Serato Markers2' content: hot cues A-H from [[seconds, section], ...], coloured like the TUI."""
+    def entry(name, data):
+        return name.encode() + b"\x00" + struct.pack(">I", len(data)) + data
+    body = b"\x01\x01" + entry("COLOR", b"\x00\xff\xff\xff")  # version, track colour (white = none)
+    for i, (sec, lab) in enumerate(cues[:8]):
+        rgb = bytes.fromhex(SECTION_COLORS.get(lab, "#ffffff")[1:])
+        body += entry("CUE", b"\x00" + bytes([i]) + struct.pack(">I", max(0, round(sec * 1000))) + b"\x00" + rgb
+                      + b"\x00\x00" + lab.encode() + b"\x00")
+    body += entry("BPMLOCK", b"\x00") + b"\x00"
+    # base64 in 72-character lines without "=" padding: each line encodes 54 bytes
+    lines = b"\n".join(base64.b64encode(body[i:i + 54]).rstrip(b"=") for i in range(0, len(body), 54))
+    return (b"\x01\x01" + lines).ljust(470, b"\x00")  # Serato pads the frame to at least 470 bytes
+
+
+def write_cues(path, cues):
+    """Write the analysis' hot cues into the file as Serato markers (mp3/aiff/wav/flac/m4a; opus/webm: Serato can't
+    play them). Serato, and apps that import Serato tags (Engine DJ, Mixxx, Traktor via converters) see them."""
+    fmt = str(path).rsplit(".", 1)[-1].lower()
+    data = serato_markers2(cues)
+    if fmt in ("mp3", "wav", "aiff"):
+        audio = None
+        if fmt == "mp3":
+            try:
+                id3 = ID3(path)
+            except ID3NoHeaderError:
+                id3 = ID3()
+        else:
+            audio = WAVE(path) if fmt == "wav" else AIFF(path)
+            if audio.tags is None:
+                audio.add_tags()
+            id3 = audio.tags
+        id3.delall("GEOB:Serato Markers2")
+        id3.add(GEOB(encoding=0, mime="application/octet-stream", desc="Serato Markers2", data=data))
+        audio.save() if audio is not None else id3.save(path)
+    elif fmt == "flac":
+        audio = FLAC(path)
+        audio["SERATO_MARKERS_V2"] = [base64.b64encode(SERATO_ENVELOPE + data.rstrip(b"\x00") + b"\x00").decode()]
+        audio.save()
+    elif fmt == "m4a":
+        audio = MP4(path)
+        audio["----:com.serato.dj:markersv2"] = [MP4FreeForm(base64.b64encode(SERATO_ENVELOPE + data.rstrip(b"\x00") + b"\x00"))]
+        audio.save()
+    else:
+        return False
+    return True
