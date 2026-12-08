@@ -2,7 +2,7 @@
 import json
 import re
 
-from spotapi import Config, Login, NoopLogger, PrivatePlaylist, PublicPlaylist, TLSClient, User
+from spotapi import Config, Login, NoopLogger, PrivatePlaylist, PublicPlaylist, Song, TLSClient, User
 
 from .config import BROWSERS, PAGE, SESSION
 from .logs import log
@@ -28,16 +28,20 @@ def session():
 def save_login(cookie):
     """Check the sp_dc cookie with Spotify and save it (mode 600). Returns the login; raises if rejected."""
     login = _login(cookie.strip())
-    try:  # SpotAPI's verify_login() hits a plan page Spotify removed (404), so check the profile instead
-        ok = bool(User(login).get_user_info().get("profile"))
-    except Exception:  # a bad cookie gets an HTML login page back, which SpotAPI reports as "Invalid JSON"
-        ok = False
-    if not ok:
+    if not login_valid(login):
         raise RuntimeError("Spotify rejected that cookie (expired or copied wrong).")
     SESSION.parent.mkdir(parents=True, exist_ok=True)
     SESSION.touch(mode=0o600)  # it's a password-equivalent; keep it private
     SESSION.write_text(json.dumps({"sp_dc": cookie.strip()}))
     return login
+
+
+def login_valid(login):
+    """Does Spotify still accept this session? (False for an expired or wrong cookie, or no connection.)"""
+    try:  # SpotAPI's verify_login() hits a plan page Spotify removed (404), so check the profile instead
+        return bool(User(login).get_user_info().get("profile"))
+    except Exception:  # a bad cookie gets an HTML login page back, which SpotAPI reports as "Invalid JSON"
+        return False
 
 
 def logout():
@@ -98,7 +102,7 @@ def _track(item):
 
 
 def _parse(item):
-    wrap = item.get("itemV2") or item.get("track") or {}  # playlists: itemV2.data; Liked Songs: track.data + track._uri
+    wrap = item.get("itemV2") or item.get("track") or item.get("item") or {}  # playlists: itemV2.data; Liked Songs: track.data + track._uri; search: item.data
     d = wrap.get("data") or {}
     uri = d.get("uri") or wrap.get("_uri") or ""
     if d.get("__typename") != "Track" or not uri.startswith("spotify:track:"):
@@ -155,3 +159,13 @@ def load(source, login=None):
     for t in tracks:
         t["playlist"] = name  # download folder
     return name, tracks
+
+
+def search(query, limit=10, login=None):
+    """Spotify catalogue search (no login needed): [track dicts], 'Search' as their playlist folder."""
+    song = Song(client=login.client) if login else Song()
+    items = song.query_songs(query, limit=limit)["data"]["searchV2"]["tracksV2"]["items"]
+    tracks = [t for t in map(_track, items) if t]
+    for t in tracks:
+        t["playlist"] = "Search"
+    return tracks

@@ -38,8 +38,10 @@ class Control:
 
 def safe(name):
     """A string usable as a file name on every OS (max 150 chars)."""
-    name = re.sub(r'[\\/:*?"<>|]', "_", name).strip()[:150]
-    return name if name.strip(".") else "_"  # "", "." and ".." would escape or reuse the parent folder
+    name = re.sub(r'[\x00-\x1f\\/:*?"<>|]', "_", name)[:150].strip().rstrip(". ")  # Windows drops trailing dots/spaces
+    if re.fullmatch(r"(CON|PRN|AUX|NUL|COM\d|LPT\d)(\..*)?", name, re.I):  # reserved device names on Windows
+        name = "_" + name
+    return name or "_"  # "", "." and ".." would escape or reuse the parent folder
 
 
 def mmss(seconds):

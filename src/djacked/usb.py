@@ -8,7 +8,8 @@ import shutil
 import string
 import sys
 from pathlib import Path
-from urllib.parse import unquote, urlparse
+from urllib.parse import urlparse
+from urllib.request import url2pathname
 
 import mutagen
 
@@ -23,7 +24,13 @@ MAX_DEPTH = 6  # deep enough for Artist/Album/... trees, shallow enough not to c
 def drives():
     """Mounted external drives: [(label, path, 'free / total')], best effort per OS."""
     if sys.platform == "win32":
-        roots = [Path(f"{c}:\\") for c in string.ascii_uppercase if c not in "AC" and Path(f"{c}:\\").exists()]
+        import ctypes
+        k = ctypes.windll.kernel32
+        k.SetErrorMode(1)  # SEM_FAILCRITICALERRORS: an empty card reader must not pop up "insert a disk"
+        system, mask = os.environ.get("SystemDrive", "C:")[0].upper(), k.GetLogicalDrives()
+        # 2 = removable (USB sticks, SD cards), 3 = fixed (USB hard disks / SSDs); the Windows disk is skipped
+        roots = [Path(f"{c}:\\") for i, c in enumerate(string.ascii_uppercase)
+                 if mask >> i & 1 and c != system and k.GetDriveTypeW(f"{c}:\\") in (2, 3)]
     elif sys.platform == "darwin":
         roots = [p for p in Path("/Volumes").glob("*") if not p.is_symlink()]  # the boot disk is a symlink there
     else:
@@ -36,8 +43,16 @@ def drives():
             u = shutil.disk_usage(p)
         except OSError:  # card reader without a card, unreadable mount
             continue
-        out.append((p.name or str(p), p, f"{u.free / 1e9:.1f} / {u.total / 1e9:.1f} GB free"))
+        out.append((volume_label(p) if sys.platform == "win32" else p.name, p,f"{u.free / 1e9:.1f} / {u.total / 1e9:.1f} GB free"))
     return out
+
+
+def volume_label(root):
+    """Windows: 'KINGSTON (E:)', like Explorer shows it."""
+    import ctypes
+    buf = ctypes.create_unicode_buffer(261)
+    ctypes.windll.kernel32.GetVolumeInformationW(str(root), buf, 261, None, None, None, None, 0)
+    return f"{buf.value or 'drive'} ({str(root)[:2]})"
 
 
 def read_m3u(path):
@@ -48,7 +63,7 @@ def read_m3u(path):
         if not line or line.startswith("#"):
             continue
         if line.startswith("file://"):
-            line = unquote(urlparse(line).path)
+            line = url2pathname(urlparse(line).path)
         f = Path(line.replace("\\", "/"))  # playlists written on Windows
         f = f if f.is_absolute() else Path(path).parent / f
         if f.suffix.lower() in AUDIO and f.is_file():

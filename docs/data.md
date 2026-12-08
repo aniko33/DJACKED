@@ -2,7 +2,7 @@
 
 | file | written by | content |
 |------|------------|---------|
-| `~/.config/djacked/session.json` (mode 600) | `spotify.save_login` | the `sp_dc` cookie. Never logged. |
+| `~/.config/djacked/session.json` (mode 600; Windows: `%APPDATA%\djacked\`, cache in `%LOCALAPPDATA%\djacked\cache\`) | `spotify.save_login` | the `sp_dc` cookie. Never logged. |
 | `~/.cache/djacked/features.json` | `features.add_features` | ReccoBeats features per Spotify track id |
 | `~/.cache/djacked/playlist-<id>.json`, `library.json` | TUI | last loaded playlist / playlist list, shown instantly then refreshed |
 | `~/.cache/djacked/djacked.log` | `logs.setup_log` | only with `--log` |

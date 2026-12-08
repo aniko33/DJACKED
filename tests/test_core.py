@@ -53,7 +53,8 @@ def test_best_key_priority():
 
 
 def test_safe_names():
-    assert safe("..") == "_" and safe("") == "_" and safe("a/b") == "a_b" and safe("Mr.") == "Mr."
+    assert safe("..") == "_" and safe("") == "_" and safe("a/b") == "a_b" and safe("Mr.") == "Mr"
+    assert safe("con") == "_con" and safe("Nul.mp3") == "_Nul.mp3" and safe("a\x01b ") == "a_b" and safe("Console") == "Console"
 
 
 def test_other_versions():

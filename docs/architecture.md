@@ -21,7 +21,7 @@ src/djacked/
     ├── screens.py  LoginScreen, QuitScreen, ChooseScreen (ambiguous match), FormatMenu
     ├── widgets.py  SelTable: DataTable with multi-selection
     ├── theme.py    colours, meter/pct/cue_tags cell renderers
-    └── clipboard.py wl-copy / xclip / xsel / pbcopy
+    └── clipboard.py PowerShell (Windows) / wl-copy / xclip / xsel / pbcopy
 ```
 
 Dependencies point downwards: `cli` and `tui` use everything; `download` → `library`, `tags`, `tracks`; `library` → `analysis`, `rekordbox`; `config`, `logs`, `util` depend on nothing in the package.
@@ -34,7 +34,7 @@ Dependencies point downwards: `cli` and `tui` use everything; `download` → `li
    - `fetch_audio` downloads to `<label>.part.<ext>`, `tags.tag` writes tags, then it is renamed. A finished file is never re-downloaded.
    - `library.remember` records the file in `djacked-library.json`.
    - `Control` makes pause/stop work: the yt-dlp progress hook calls `ctl.checkpoint()`, which blocks while paused and raises `Stopped`.
-3. **Analyse** (`library.analyse_files` / `analyse_tracks`): files without a stored analysis go to a forkserver process pool (≤3) running `analysis.analyse`; results are written into the library.
+3. **Analyse** (`library.analyse_files`): files without a stored analysis go to a forkserver process pool (≤3) running `analysis.analyse`; results are written into the library.
 4. **Export** (`library.export` → `rekordbox.write_rekordbox`): every analysed track in the library goes into `<out>/rekordbox.xml`.
 
 The CLI (`cli.run_cli`) and the TUI (`tui.app.DjackedApp.grab` / `analyse_rows`) are two front-ends over the same functions.

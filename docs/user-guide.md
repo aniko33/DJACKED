@@ -81,7 +81,7 @@ The playlist can be given as a URL, a `spotify:playlist:…` URI or just the ID 
 Public playlists work without an account. To get **your own private playlists** and **Liked Songs**, log in once. A **free** Spotify account is enough; DJACKED never asks for your password.
 
 ```sh
-djacked --login
+djacked login
 ```
 
 1. Make sure you are logged in to <https://open.spotify.com> in your browser.
@@ -91,9 +91,9 @@ djacked --login
 Then:
 
 ```sh
-djacked --list        # show your playlists
+djacked list         # show your playlists
 djacked liked         # download your Liked Songs
-djacked --logout      # forget the login
+djacked logout       # forget the login
 ```
 
 The login is stored in `~/.config/djacked/session.json`, readable only by you. Nothing is sent anywhere except Spotify.
@@ -101,23 +101,31 @@ The login is stored in `~/.config/djacked/session.json`, readable only by you. N
 ## 4. Command line reference
 
 ```
-djacked [playlist] [options]
+djacked <command> [options]
+djacked <playlist> [options]        (short for: djacked download <playlist>)
 ```
 
-| Option | What it does | Default |
-|--------|--------------|---------|
-| `playlist` | playlist URL / URI / ID, or `liked` | — |
-| `-f, --format FMT` | `mp3`, `m4a`, `aiff`, `flac`, `wav`, `opus`, `webm` | `mp3` |
-| `-o, --out FOLDER` | where to save files | `downloads` |
-| `-j, --jobs N` | parallel downloads (1–8) | `3` |
-| `--analyse` | after downloading: beat grid, key, hot cues | off |
-| `--export` | analyse, then write `rekordbox.xml` | off |
-| `--tui` | open the interactive interface | off |
-| `--login` / `--logout` | Spotify account | — |
-| `--list` | list your playlists | — |
-| `--log [FILE]` | write a debug log | `~/.cache/djacked/djacked.log` |
+| Command | What it does |
+|---------|--------------|
+| `download PLAYLIST` | download a playlist URL / URI / ID, or `liked`, into `<out>/<playlist>/` |
+| `search QUERY [-n 10] [-d 1,3 \| all] [--json]` | search songs on Spotify (no login needed); `-d 1,3` downloads results 1 and 3, `-d all` all of them, into `<out>/Search/` |
+| `analyze [FOLDER] [--no-tags]` | analyse every song in the download folder (or one playlist folder in it): beat grid, key, hot cues, then write `rekordbox.xml` to the export folder. The hot cues are also written into the files (Serato markers) unless `--no-tags` |
+| `tui [PLAYLIST]` | open the interactive interface |
+| `login` / `logout` | Spotify account |
+| `list [--json]` | list your playlists |
 
-Defaults for `-f` and `-o` can be changed in the TUI settings (`=`); flags always win.
+| Option | Commands | What it does | Default |
+|--------|----------|--------------|---------|
+| `-f, --format FMT` | download, search, tui | `mp3`, `m4a`, `aiff`, `flac`, `wav`, `opus`, `webm` | `mp3` |
+| `-o, --out FOLDER` | download, search, tui | where to save files | `downloads` |
+| `-j, --jobs N` | download, search, tui | parallel downloads (1–8) | `3` |
+| `--json` | search, list | results as JSON, for scripts | off |
+| `--log [FILE]` | all | write a debug log | `~/.cache/djacked/djacked.log` |
+| `--version` | — | print the version | — |
+
+Defaults for `-f` and `-o` can be changed in the TUI settings (`=`); flags always win. `djacked <command> -h` shows examples for each command.
+
+Results (tables, JSON) go to stdout; progress, messages and errors go to stderr. When stdout isn't a terminal (`djacked list | grep house`), tables become tab-separated lines. The old flags `--tui`, `--login`, `--logout`, `--list` still work.
 
 ### Examples
 
@@ -128,24 +136,27 @@ djacked https://open.spotify.com/playlist/xxxx -f aiff -o ~/Music/DJ
 # Liked Songs as M4A, 5 at a time
 djacked liked -f m4a -j 5
 
-# Download + analyse, prints a table of BPM, key and cue points
-djacked https://open.spotify.com/playlist/xxxx --analyse
+# Analyse what you downloaded + write rekordbox.xml, ready to import
+djacked analyze
 
-# Download + analyse + rekordbox.xml, ready to import
-djacked https://open.spotify.com/playlist/xxxx -f aiff --export
+# Only one playlist folder
+djacked analyze downloads/"My Playlist"
+
+# Search, then download results 1 and 2 as AIFF
+djacked search fred again delilah -d 1,2 -f aiff
 
 # Open the interface with a playlist already loaded
-djacked https://open.spotify.com/playlist/xxxx --tui
+djacked tui https://open.spotify.com/playlist/xxxx
 
 # Something went wrong? Keep a log
-djacked --tui --log
+djacked tui --log
 tail -f ~/.cache/djacked/djacked.log      # in another terminal
 ```
 
 ## 5. The interactive interface (TUI)
 
 ```sh
-djacked --tui
+djacked tui
 ```
 
 It has two tabs. Press **`1`** / **`2`** (or click them) to switch. The footer shows the main keys you can use right now (`D stop` only while downloading, `esc clear` only with a selection), the line above it tells you what just happened, and **`h`** lists every key.
@@ -184,7 +195,7 @@ A **✔** next to a track means it's already on disk.
 | `/` | type or paste a playlist URL |
 | `l` | log in |
 | `=` | settings |
-| `q` | quit |
+| `q` | quit (asks first while a download or analysis runs) |
 
 ### Tab 2: Analyzer
 
@@ -199,7 +210,7 @@ Lists every song already downloaded to your output folder (from all playlists), 
 | `A` | **analyse** songs not analysed yet (if all are, re-analyse them) |
 | `x` | **export** `rekordbox.xml` (analyses first if needed) |
 | `p` | **re-pick the source** of the song under the cursor (when the wrong upload was downloaded) |
-| `X` | **remove duplicates**: for songs on disk in more than one format, a pop-up asks which format to keep and deletes the others (songs without that format are left alone) |
+| `X` | **remove duplicates**: for songs on disk in more than one format, a pop-up asks which format to keep, then how many files will be deleted (songs without that format are left alone) |
 | `s` `S` `[` `]` `ctrl+s` | sort: next / previous column, ascending, descending, back to `#` order (any header can be clicked too) |
 
 `A` and `x` work on the selected songs, or on all of them when none are selected. The top line shows how many rows are selected (even when they're scrolled out of sight), and the status line always says what an action runs on ("3 selected" or "all 120 songs"). The **hot cues** column shows the sections found: **I**ntro, **V**ocal, **C**horus, **B**ridge, **O**utro.
@@ -213,7 +224,8 @@ Look at what's on a USB stick (or any folder) before a gig.
    - **★ all songs** on it;
    - every **M3U / M3U8** playlist (▤);
    - every **folder** with music in it (the way most DJ sticks, and DJACKED's own downloads, are organised).
-3. Move through the playlists with **`↑↓`**: the songs on the right show title, artist, folder, **BPM, key, Camelot, length, format** and **cues** (✔ = the file has hot cues in its tags, e.g. written by DJACKED's analysis).
+3. **`u`** makes the open drive (or the drive under the cursor in the drives list) your **default download and export folder** (it asks first, showing the old and new folders): new downloads and `rekordbox.xml` go straight onto the stick. Change it back in settings (`=`).
+4. Move through the playlists with **`↑↓`**: the songs on the right show title, artist, folder, **BPM, key, Camelot, length, format** and **cues** (✔ = the file has hot cues in its tags, e.g. written by DJACKED's analysis).
 
 Sorting (`s`, `[`, `]`, `ctrl+s`), selection and `c` (harmonic matches) work like in the other tabs.
 
@@ -221,11 +233,11 @@ Sorting (`s`, `[`, `]`, `ctrl+s`), selection and `c` (harmonic matches) work lik
 
 ### Settings (`=`)
 
-Log in / out, default format, download folder, export folder. Saved in `~/.config/djacked/settings.json` and also used by the command line.
+Log in / out, default format, download folder, export folder. Saved in `~/.config/djacked/settings.json` (Windows: `%APPDATA%\djacked\settings.json`) and also used by the command line.
 
 ### Copy / paste
 
-`Ctrl+V` pastes into the URL box. `Ctrl+C` copies selected text in an input; otherwise it asks whether to quit (press it twice to quit).
+`Ctrl+V` pastes into the URL box (on Windows Terminal the terminal pastes itself; outside a text box, a Spotify link loads in the Downloader and a folder path opens in the USB Manager). `Ctrl+C` copies selected text in an input; otherwise it asks whether to quit (press it twice to quit).
 
 ## 6. Choosing a format
 
@@ -243,7 +255,7 @@ The source is YouTube or SoundCloud audio, so lossless formats don't add quality
 ## 7. Analyse: beat grid, key and hot cues
 
 ```sh
-djacked https://open.spotify.com/playlist/xxxx --analyse
+djacked analyze
 ```
 or **`A`** in the Analyzer tab.
 
@@ -264,9 +276,9 @@ It takes a few seconds per track, 3 at a time. Results are saved in `downloads/d
 ## 8. Export to rekordbox / DJUCED
 
 ```sh
-djacked https://open.spotify.com/playlist/xxxx --export
+djacked analyze
 ```
-or **`x`** in the Analyzer tab. This writes `downloads/rekordbox.xml` (or into the export folder from settings) with every analysed track, its grid, hot cues and playlists (inside a **djacked** folder). Exports add up: each new playlist is added to the same file.
+(analyses what isn't analysed yet, then exports) or **`x`** in the Analyzer tab. This writes `downloads/rekordbox.xml` (or into the export folder from settings) with every analysed track, its grid, hot cues and playlists (inside a **djacked** folder). Exports add up: each new playlist is added to the same file.
 
 **rekordbox**
 
@@ -311,8 +323,8 @@ Got the wrong version? In the Analyzer tab put the cursor on the song and press 
 | `downloads/<playlist>/<artist> - <title>.<ext>` | your music (change with `-o` or settings) |
 | `downloads/djacked-library.json` | analysis results |
 | `downloads/rekordbox.xml` | the export |
-| `~/.config/djacked/` | login (`session.json`) and settings |
-| `~/.cache/djacked/` | cached playlists and DJ features (safe to delete) |
+| `~/.config/djacked/` (Windows: `%APPDATA%\djacked\`) | login (`session.json`) and settings |
+| `~/.cache/djacked/` (Windows: `%LOCALAPPDATA%\djacked\cache\`) | cached playlists and DJ features (safe to delete) |
 
 Upgrading from the old name *djacker*? Your login, settings, cache and `djacker-library.json` are moved over automatically the first time you run `djacked`.
 
@@ -321,9 +333,9 @@ Upgrading from the old name *djacker*? Your login, settings, cache and `djacker-
 | Problem | Fix |
 |---------|-----|
 | `ffmpeg not found` / conversion errors | install ffmpeg (see [Install](#1-install)) |
-| "Not logged in" / "Invalid JSON" on private playlists | your Spotify login expired: `djacked --login` |
+| "Not logged in" / "Invalid JSON" on private playlists | your Spotify login expired: `djacked login` (the error says so when it is) |
 | Many downloads fail at once | YouTube may be rate-limiting you: lower `-j`, wait, update with `uv tool upgrade djacked` (yt-dlp changes often) |
-| A track is missing in the CLI | no sure match was found: open `djacked --tui` and pick a source |
+| A track is missing in the CLI | no sure match was found: open `djacked tui` and pick a source |
 | Wrong song or version downloaded | Analyzer tab → `p` |
 | No cover art in the TUI | your terminal (or tmux) doesn't support images; the files still have covers |
 | rekordbox / CDJ won't play the files | use `mp3`, `m4a`, `aiff` or `flac`, not `opus` / `webm` |

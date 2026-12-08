@@ -11,7 +11,7 @@ from textual.screen import ModalScreen
 from textual.widgets import Button, Input, OptionList, Select, Static
 from textual.widgets.option_list import Option
 
-from ..config import FORMATS
+from ..config import FORMATS, SETTINGS
 from ..login_page import start_login_server
 from ..logs import log
 from ..spotify import logout, save_login
@@ -118,7 +118,8 @@ class ConfirmScreen(ModalScreen):
 
 class QuitScreen(ModalScreen):
     """Ctrl+C confirmation; warns when a download would be interrupted."""
-    BINDINGS = [Binding("escape", "dismiss(False)", "stay"), Binding("n", "dismiss(False)", "stay")]
+    BINDINGS = [Binding("escape", "dismiss(False)", "stay"), Binding("n", "dismiss(False)", "stay"),
+                Binding("q", "dismiss(True)", "quit")]
     CSS = """
     QuitScreen { align: center middle; background: #000000 60%; }
     #quitbox { width: 60; height: auto; padding: 1 2; background: #141414; border: solid #ff5f5f; }
@@ -129,10 +130,10 @@ class QuitScreen(ModalScreen):
         self.downloading = downloading
 
     def compose(self):
-        warn = ("\n[#f0c674]A download is running: it will stop. The unfinished track resumes next time.[/]\n"
+        warn = ("\n[#f0c674]A download or analysis is running: it will stop. Unfinished tracks resume next time.[/]\n"
                 if self.downloading else "")
         yield Static(f"[b #ff5f5f]Quit djacked?[/]\n{warn}\n"
-                     f"press [b]ctrl+c[/] again to quit · [b]esc[/] to stay", id="quitbox")
+                     f"press [b]ctrl+c[/] or [b]q[/] to quit · [b]esc[/] to stay", id="quitbox")
 
     def on_mount(self):
         self.query_one("#quitbox").border_title = "quit"
@@ -204,7 +205,7 @@ HELP = [  # (section, [(keys, what)]); keep in step with the BINDINGS in app.py 
                     ("d", "download selected · again = pause"), ("D", "stop the download"),
                     ("f · F", "next · previous format"), ("j · J", "more · fewer parallel downloads")]),
     ("usb manager", [("enter", "open the drive under the cursor"), ("/", "open any folder by path"),
-                     ("r", "look for drives again"), ("↑↓ playlists", "show that playlist's songs")]),
+                     ("r", "look for drives again"), ("u", "use it as download + export folder"), ("↑↓ playlists", "show that playlist's songs")]),
     ("analyzer", [("A", "analyse: grid, key, hot cues"),
                   ("x", "export rekordbox.xml"), ("p", "re-pick this song's source"),
                   ("X", "remove duplicates: keep one format")]),
@@ -360,7 +361,7 @@ class SettingsScreen(ModalScreen):
                 yield Input(settings().get("export", ""), placeholder=str(self.out), id="sexport")
             yield Static("rekordbox.xml goes here · empty = the download folder", classes="hint")
             with Horizontal(id="sbuttons"):
-                yield Static(f"[{DIM}]~/.config/djacked/settings.json[/]", id="spath")
+                yield Static(f"[{DIM}]{escape(str(SETTINGS))}[/]", id="spath")
                 yield Button("cancel", id="cancel")
                 yield Button("save", id="save")
 

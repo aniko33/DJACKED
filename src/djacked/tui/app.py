@@ -2,6 +2,7 @@
 import io
 import json
 import logging
+import os
 import re
 import sys
 import threading
@@ -31,9 +32,9 @@ from ..rekordbox import write_rekordbox
 from ..spotify import load, my_playlists, playlist_id
 from ..tracks import best_key, track_file, track_label
 from ..usb import drives, scan, song_info
-from ..util import Control, Stopped, cache_get, cache_put, cues_text, mmss, safe, save_settings, xml_path
+from ..util import Control, Stopped, cache_get, cache_put, cues_text, mmss, safe, save_settings, settings, xml_path
 from .clipboard import clip_get, clip_set
-from .screens import ChooseScreen, ConfirmScreen, DupesScreen, HelpScreen, FormatMenu, LoginScreen, QuitScreen, SettingsScreen
+from .screens import ChooseScreen, ConfirmScreen, DupesScreen, HelpScreen, FormatMenu, LoginScreen, QuitScreen, SettingsScreen, plural
 from .theme import ACCENT, DIM, STATUS, cam_cell, cue_tags, feat_cell, meter, pct
 from .widgets import SelTable
 
@@ -79,12 +80,15 @@ def sort_rows(items, col, reverse, track):
 def short(path):
     """A path as short as possible for titles: relative to the current folder, else with ~ for home."""
     path = Path(path).expanduser().resolve()
-    for base, prefix in ((Path.cwd(), ""), (Path.home(), "~/")):
+    for base, prefix in ((Path.cwd(), ""), (Path.home(), "~" + os.sep)):
         try:
-            return prefix + str(path.relative_to(base)) if path != base else (prefix.rstrip("/") or ".")
+            return prefix + str(path.relative_to(base)) if path != base else (prefix.rstrip(os.sep) or ".")
         except ValueError:
             continue
     return str(path)
+
+
+SPOTIFY_LINK = re.compile(r"open\.spotify\.com/.*playlist/|spotify:playlist:|^liked$", re.I)
 
 
 # Cover art only where the terminal has a real image protocol (Kitty/Sixel); no block-art fallback.
@@ -154,13 +158,14 @@ class DjackedApp(App):
         Binding("/", "focus_source", "url"),
         Binding("/", "focus_usbpath", "path"),
         Binding("r", "usb_rescan", "rescan"),
+        Binding("u", "usb_default", "use as default folder"),
         Binding("A", "analyse", "analyse"),
         Binding("x", "export", "export xml"),
         Binding("s", "sort(1)", "sort"),
         Binding("f", "cycle_format(1)", "format"),
         Binding("l", "login", "login"),
         Binding("h", "help", "help"),
-        Binding("q", "quit", "quit"),
+        Binding("q", "ask_quit", "quit"),
         Binding("p", "repick", "re-pick source", show=False),
         Binding("X", "dedupe", "remove duplicates", show=False),
         Binding("n", "select_new", "select new", show=False),
@@ -180,7 +185,7 @@ class DjackedApp(App):
 
     DOWNLOADER = {"download", "stop", "cycle_format", "jobs", "login", "focus_source", "select_new"}
     ANALYZER = {"analyse", "export", "repick", "dedupe", "select_unanalysed"}
-    USB = {"focus_usbpath", "usb_rescan"}
+    USB = {"focus_usbpath", "usb_rescan", "usb_default"}
 
     def check_action(self, action, parameters):
         """Each tab only shows (and runs) its own keys; stop only while downloading, login only as a guest."""
@@ -428,32 +433,36 @@ class DjackedApp(App):
         """LoginScreen result: a login, "logout", or None (cancelled)."""
         if result == "logout":
             self.login = None
-            self.notify("logged out")
+            self.say("logged out")
         elif result:
             self.login = result
-            self.notify("logged in")
+            self.say("logged in")
         else:
             return
         self.refresh_login()
 
-    def action_settings(self):
-        def done(cfg):
-            if not cfg:
+    def apply_settings(self, cfg, saved="settings saved"):
+        """Save the settings dict and switch to its format / download folder (unless a job is running)."""
+        if not cfg:
+            return
+        save_settings(cfg)
+        self.fmt = cfg["format"]
+        self.render_format()
+        if cfg["out"] != self.out:
+            if self.ctl or self.exporting:
+                self.notify("saved; the new download folder applies after the running job (restart)", severity="warning")
                 return
-            save_settings(cfg)
-            self.fmt = cfg["format"]
-            self.render_format()
-            if cfg["out"] != self.out:
-                if self.ctl or self.exporting:
-                    self.notify("saved; the new download folder applies after the running job (restart)", severity="warning")
-                    return
-                self.out = cfg["out"]
-                if self.tracks:
-                    self.show(self.title_, self.tracks, self.multi)  # ✔ marks for the new folder
-                if self.query_one("#tabs", TabbedContent).active == "analyzer":
-                    self.refresh_analyzer()
-            self.notify("settings saved")
-        self.push_screen(SettingsScreen(self.fmt, self.out), done)
+            self.out = cfg["out"]
+            if self.tracks:
+                self.show(self.title_, self.tracks, self.multi)  # ✔ marks for the new folder
+            if self.query_one("#tabs", TabbedContent).active == "analyzer":
+                self.refresh_analyzer()
+            if self.query_one("#tabs", TabbedContent).active == "usb":
+                self.refresh_drives()
+        self.say(saved)
+
+    def action_settings(self):
+        self.push_screen(SettingsScreen(self.fmt, self.out), self.apply_settings)
 
     def on_data_table_row_selected(self, event):  # enter (or click on the highlighted row)
         if event.data_table.id == "drives" and 0 <= event.cursor_row < len(self.drive_rows):
@@ -469,7 +478,7 @@ class DjackedApp(App):
         if event.input.id == "source" and event.value.strip():
             self.load_sources([event.value.strip()])
         elif event.input.id == "usbpath" and event.value.strip():
-            path = Path(event.value.strip()).expanduser()
+            path = Path(event.value.strip()).expanduser().resolve()  # also "E:" -> "E:\\" on Windows
             if path.is_dir():
                 self.open_usb(path)
             else:
@@ -697,6 +706,22 @@ class DjackedApp(App):
         self.refresh_drives()
         if self.usb_root:
             self.open_usb(self.usb_root)
+
+    def action_usb_default(self):
+        """The drive under the cursor (drives list focused) or the open folder becomes the download + export folder."""
+        drives_ = self.query_one("#drives", SelTable)
+        target = self.usb_root
+        if (self.focused is drives_ or not target) and 0 <= drives_.cursor_row < len(self.drive_rows):
+            target = self.drive_rows[drives_.cursor_row]
+        if not target:
+            return
+        cfg = settings()
+        old_out, old_export = self.out, cfg.get("export") or self.out
+        body = (f"downloads      {escape(short(old_out))} → [b]{escape(short(target))}[/]\n"
+                f"rekordbox.xml  {escape(short(old_export))} → [b]{escape(short(target))}[/]")
+        self.push_screen(ConfirmScreen("use as default folder", body), lambda yes: yes and self.apply_settings(
+            cfg | {"format": self.fmt, "out": str(target), "export": str(target)},
+            f"downloads and rekordbox.xml now go to {short(target)} (change it in settings, =)"))
 
     def action_focus_usbpath(self):
         self.query_one("#usbpath", Input).focus()
@@ -944,12 +969,20 @@ class DjackedApp(App):
             self.say("no duplicates: every song is on disk in one format only")
             return
 
-        def done(fmt):
+        keys = [key for key, *_ in self.ainstalled]
+
+        def delete(fmt):
+            gone = remove_duplicates(self.out, keys, fmt)
+            self.refresh_analyzer()
+            self.say(f"kept .{fmt} · deleted {len(gone)} duplicate files")
+
+        def picked(fmt):
             if fmt:
-                gone = remove_duplicates(self.out, [key for key, *_ in self.ainstalled], fmt)
-                self.refresh_analyzer()
-                self.say(f"kept .{fmt} · deleted {len(gone)} duplicate files")
-        self.push_screen(DupesScreen(groups), done)
+                n = sum(len(ks) - 1 for ks in groups.values() if any(k.endswith("." + fmt) for k in ks))
+                self.push_screen(ConfirmScreen("delete files", f"[b #ff5f5f]Delete {plural(n, 'file')} from disk?[/]\n"
+                                               f"Every song that has a .{fmt} file keeps only that one. This can't be undone."),
+                                 lambda yes: delete(fmt) if yes else self.say("nothing deleted"))
+        self.push_screen(DupesScreen(groups), picked)
 
     def action_repick(self):
         """Wrong upload? Show every candidate for the track under the cursor and replace the file with the pick."""
@@ -1072,7 +1105,7 @@ class DjackedApp(App):
         """Copy text to every clipboard we can reach."""
         self.copy_to_clipboard(text)  # OSC 52 (works over ssh) + Textual's own clipboard
         clip_set(text)
-        self.notify(f"copied {len(text.splitlines())} line(s)", timeout=2)
+        self.say(f"copied {len(text.splitlines())} line(s)")
 
     def action_ctrl_c(self):
         """Ctrl+C: copy if text is selected in an input; otherwise ask, and a second Ctrl+C quits."""
@@ -1083,23 +1116,42 @@ class DjackedApp(App):
         if isinstance(w, Input) and w.selected_text and not w.password:
             self.copy(w.selected_text)
             return
-        self.push_screen(QuitScreen(bool(self.ctl)), lambda quit_: self.action_quit() if quit_ else None)
+        self.push_screen(QuitScreen(bool(self.ctl or self.exporting)), lambda quit_: self.action_quit() if quit_ else None)
 
-    def action_paste(self):
+    def on_paste(self, event):  # inputs handle (and stop) their own pastes
+        self.paste(event.text)
+
+    @work(thread=True, exclusive=True, group="paste")
+    def action_paste(self):  # the clipboard tool can take a second (PowerShell on Windows): not on the UI thread
         text = clip_get()
-        if text is None:
-            text = self.clipboard
-        text = (text or "").strip()
+        self.call_from_thread(self.paste, self.clipboard if text is None else text)
+
+    def paste(self, text):
+        """Into the focused input; else a Spotify link loads (Downloader) or a folder opens (USB Manager)."""
+        text = (text or "").strip().splitlines()[0] if (text or "").strip() else ""
         if not text:
             return
         w = self.focused
         if isinstance(w, Input):
             if w.selected_text:
                 w.delete_selection()
-            w.insert_text_at_cursor(text.splitlines()[0])
-        else:  # pasting anywhere else = load that playlist
-            self.query_one("#source", Input).value = text.splitlines()[0]
-            self.load_sources([text.splitlines()[0]])
+            w.insert_text_at_cursor(text)
+            return
+        tab = self.query_one("#tabs", TabbedContent).active
+        if tab == "downloader" and SPOTIFY_LINK.search(text):
+            self.query_one("#source", Input).value = text
+            self.load_sources([text])
+        elif tab == "usb" and Path(text.strip('"')).expanduser().is_dir():
+            self.open_usb(Path(text.strip('"')).expanduser().resolve())
+        else:
+            self.say("paste a Spotify playlist link in the Downloader, or a folder in the USB Manager")
+
+    def action_ask_quit(self):
+        """q: quit at once when idle; ask first while a download or analysis would be cut off."""
+        if self.ctl or self.exporting:
+            self.push_screen(QuitScreen(True), lambda quit_: self.action_quit() if quit_ else None)
+        else:
+            self.action_quit()
 
     def action_quit(self):
         if self.ctl:

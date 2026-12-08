@@ -15,7 +15,7 @@ from .analysis import VERSION, analyse, quiet_worker
 from .config import FORMATS, LIBRARY
 from .logs import log
 from .tags import write_cues
-from .tracks import track_file, track_label
+from .tracks import track_label
 
 
 LIB_LOCK = threading.Lock()  # downloads (worker threads) and analysis both update djacked-library.json
@@ -101,10 +101,10 @@ def remove_duplicates(out_root, keys, fmt):
     return gone
 
 
-def analyse_files(entries, out_root, progress=None, force=False):
+def analyse_files(entries, out_root, progress=None, force=False, tags=True):
     """Analyse [(key, track)] files (beat grid + hot cues on Intro/Vocal/Chorus/Bridge/Outro) that aren't analysed
     yet and save them in djacked-library.json. progress(done, total, label, error) is called after each one.
-    force=True analyses them again even if done. Returns (library, failed labels)."""
+    force=True analyses them again even if done; tags=False doesn't write cues into the files. Returns (library, failed labels)."""
     out_root = Path(out_root)
     lib = library(out_root)
     todo = [(k, t) for k, t in entries if force or ((lib.get(k) or {}).get("analysis") or {}).get("version") != VERSION]
@@ -117,7 +117,7 @@ def analyse_files(entries, out_root, progress=None, force=False):
             k, t = futures[fut]
             try:
                 done[k], err = fut.result(), None
-                if done[k]["cues"]:
+                if tags and done[k]["cues"]:
                     try:  # cues in the file too (Serato markers), for apps that don't import rekordbox.xml
                         write_cues(out_root / k, done[k]["cues"])
                     except Exception:
@@ -139,16 +139,4 @@ def analyse_files(entries, out_root, progress=None, force=False):
                 lib[k] = {"track": lib[k].get("track") or tracks[k], "analysis": a}
         lib = update_library(out_root, change)
     return lib, failed
-
-
-def analyse_tracks(tracks, out_root, progress=None):
-    """analyse_files() for Spotify tracks (CLI). Returns (library, failed labels, not-downloaded labels)."""
-    entries, missing = [], []
-    for t in tracks:
-        if f := track_file(out_root, t):
-            entries.append((f.relative_to(Path(out_root)).as_posix(), t))
-        else:
-            missing.append(track_label(t))
-    lib, failed = analyse_files(entries, out_root, progress)
-    return lib, failed, missing
 

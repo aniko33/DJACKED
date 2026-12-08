@@ -1,6 +1,5 @@
 """rekordbox XML export (DJUCED 6.3.2+ imports the same file): grid, hot + memory cues, playlists."""
 import re
-import urllib.parse
 import xml.etree.ElementTree as ET
 
 from .config import KINDS, SECTION_COLORS
@@ -27,7 +26,7 @@ def write_rekordbox(lib, out_root, path):
                            TotalTime=str(round(a.get("duration") or t["duration"])),  # the file's length, not Spotify's
                            Year=(t["date"] or "")[:4], AverageBpm=f"{a.get('bpm') or t['bpm'] or 0:.2f}",
                            Tonality=best_key(t, a), Comments=_x(fields(t).get("COMMENT", "")),
-                           Location="file://localhost" + urllib.parse.quote(f.resolve().as_posix()))
+                           Location="file://localhost" + f.resolve().as_uri()[len("file://"):])  # /C:/… on Windows
         for start, bpm in a.get("tempo", []):
             ET.SubElement(tr, "TEMPO", Inizio=f"{start:.3f}", Bpm=f"{bpm:.2f}", Metro="4/4", Battito="1")
         for n, (start, lab) in enumerate(a.get("cues", [])):

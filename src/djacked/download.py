@@ -201,7 +201,7 @@ def download(tracks, out_root, fmt="mp3", ctl=None, jobs=1, choose=None):
             if not find_audio(t, tmp.with_suffix(""), fmt, hook, choose and (lambda cands: choose(t, cands))):
                 raise RuntimeError("no match on YouTube or SoundCloud" + (" (or skipped)" if choose else " with a similar length"))
             tag(tmp, t, fmt)
-            tmp.rename(final)
+            tmp.replace(final)
             remember(out_root, final, t)
             events.put((pos, label, "ok"))
         except Stopped:

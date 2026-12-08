@@ -1,10 +1,17 @@
 """Constants shared by every part of djacked: paths, audio formats, keys, DJ features, colours."""
+import os
+import sys
 from pathlib import Path
 
 
-SESSION = Path.home() / ".config" / "djacked" / "session.json"
+if sys.platform == "win32":  # where Windows apps keep settings (roaming) and caches (local)
+    CONFIG = Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming") / "djacked"
+    CACHE = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "djacked" / "cache"
+else:
+    CONFIG = Path.home() / ".config" / "djacked"
+    CACHE = Path.home() / ".cache" / "djacked"  # playlists, library list, ReccoBeats features: instant reloads
+SESSION = CONFIG / "session.json"
 SETTINGS = SESSION.with_name("settings.json")  # {"format", "out", "export"}; empty export = the download folder
-CACHE = Path.home() / ".cache" / "djacked"  # playlists, library list, ReccoBeats features: instant reloads
 # renamed from djacker: move the old login/settings/cache over once
 for _old, _new in ((SESSION.parent.with_name("djacker"), SESSION.parent), (CACHE.with_name("djacker"), CACHE)):
     if _old.is_dir() and not _new.exists():

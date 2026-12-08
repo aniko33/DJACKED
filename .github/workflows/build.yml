@@ -18,6 +18,7 @@ env:
     --collect-all textual --collect-submodules yt_dlp
     --collect-data librosa --collect-data textual_image
     --exclude-module numba.np.ufunc.tbbpool
+    --copy-metadata djacked
 
 jobs:
   linux:

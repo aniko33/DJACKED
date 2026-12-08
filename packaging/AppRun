@@ -1,4 +1,4 @@
 #!/bin/sh
 # no arguments (e.g. started from a menu) = the interactive interface
-[ $# -eq 0 ] && set -- --tui
+[ $# -eq 0 ] && set -- tui
 exec "$APPDIR/usr/bin/djacked/djacked" "$@"

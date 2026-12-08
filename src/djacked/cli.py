@@ -1,5 +1,6 @@
-"""Command line: argument parsing (main) and the Rich-styled CLI (download, analyse, export, login, list)."""
+"""Command line: argument parsing (main) and the Rich-styled CLI (download, analyze, search, login, list)."""
 import argparse
+import json
 import sys
 import threading
 import webbrowser
@@ -10,13 +11,13 @@ from rich.markup import escape
 from .config import CACHE, FORMATS
 from .download import download
 from .features import add_features
-from .library import analyse_tracks
+from .library import analyse_files, installed
 from .login_page import start_login_server
 from .logs import log, setup_log
 from .rekordbox import write_rekordbox
-from .spotify import load, logout, my_playlists, session
-from .tracks import best_key, track_file, track_label
-from .util import cues_text, safe, settings, xml_path
+from .spotify import load, login_valid, logout, my_playlists, search, session
+from .tracks import best_key, track_label
+from .util import cues_text, mmss, safe, settings, xml_path
 
 
 def cli_login(console):
@@ -44,15 +45,11 @@ def need_login(console, login):
     from rich.prompt import Confirm
     if sys.stdin.isatty() and Confirm.ask("This needs your Spotify account. Log in now?", default=True, console=console):
         return cli_login(console)
-    raise RuntimeError("Not logged in: run djacked --login.")
+    raise RuntimeError("Not logged in: run djacked login.")
 
 
-def run_cli(source, out, fmt, login, console, jobs=3, analyse=False, xml=False):
-    """Download one playlist with a Rich progress bar; optionally analyse it and export rekordbox.xml."""
-    from rich.panel import Panel
-    from rich.progress import BarColumn, Progress, SpinnerColumn, TaskProgressColumn, TextColumn, TimeRemainingColumn
-    from rich.table import Table
-
+def run_cli(source, out, fmt, login, console, jobs=3):
+    """Download one playlist with a Rich progress bar."""
     if source.strip().lower() in ("liked", "spotify:liked"):
         login = need_login(console, login)
     with console.status("Reading playlist from Spotify..."):
@@ -61,6 +58,15 @@ def run_cli(source, out, fmt, login, console, jobs=3, analyse=False, xml=False):
         raise RuntimeError("No downloadable tracks in that playlist.")
     with console.status("Fetching DJ audio features..."):
         add_features(tracks)
+    cli_download(name, tracks, out, fmt, console, jobs)
+
+
+def cli_download(name, tracks, out, fmt, console, jobs=3):
+    """Download tracks into <out>/<name>/ with a progress bar; exits 1 if any failed, 130 on Ctrl+C."""
+    from rich.panel import Panel
+    from rich.progress import BarColumn, Progress, SpinnerColumn, TaskProgressColumn, TextColumn, TimeRemainingColumn
+    from rich.table import Table
+
     out_dir = Path(out) / safe(name)
     out_dir.mkdir(parents=True, exist_ok=True)
     label, tip = FORMATS[fmt]
@@ -94,8 +100,6 @@ def run_cli(source, out, fmt, login, console, jobs=3, analyse=False, xml=False):
         sys.exit(130)
 
     console.print(f"\n[bold {'yellow' if failed else 'green'}]Done: {len(tracks) - len(failed)}/{len(tracks)} ok.[/]")
-    if analyse or xml:
-        cli_analyse(tracks, out, console, xml)
     if failed:
         table = Table("Track", "Reason", title="Failed", title_style="bold red", header_style="red")
         for lbl, reason in failed:
@@ -104,10 +108,25 @@ def run_cli(source, out, fmt, login, console, jobs=3, analyse=False, xml=False):
         sys.exit(1)
 
 
-def cli_analyse(tracks, out, console, xml=False):
-    """Analyse (beat grid + hot cues per section) with a progress bar, print the cues; xml=True also writes rekordbox.xml."""
+def cli_analyze(folder, console, data, tags=True):
+    """Analyse every song in a download folder (or one playlist folder in it): beat grid, key, hot cues
+    (also written into the files as Serato markers unless tags=False), then write rekordbox.xml to the export folder.
+    Messages go to console (stderr), the result table to data (stdout)."""
     from rich.progress import BarColumn, MofNCompleteColumn, Progress, SpinnerColumn, TextColumn, TimeRemainingColumn
     from rich.table import Table
+    root = Path(folder).expanduser().resolve()
+    if not root.is_dir():
+        raise RuntimeError(f"Not a folder: {folder}")
+    entries = installed(root)
+    if not entries:  # a single playlist folder: its library is the download folder one level up
+        root, playlist = root.parent, root.name
+        entries = [e for e in installed(root) if e[0].split("/")[0] == playlist]
+    if not entries:
+        raise RuntimeError(f"No songs in {folder} (expected <folder>/<playlist>/<song>, as djacked downloads them).")
+    path = xml_path(root)
+    console.print(f"{len(entries)} songs in [cyan]{escape(str(root))}[/] · rekordbox.xml → [cyan]{escape(str(path))}[/]\n"
+                  + ("[dim]Hot cues are also written into the files' tags (Serato markers); --no-tags leaves the files alone.[/]"
+                     if tags else "[dim]--no-tags: the audio files are not modified.[/]"))
     with Progress(SpinnerColumn(), TextColumn("[bold blue]analysing beats & cues"), BarColumn(), MofNCompleteColumn(),
                   TimeRemainingColumn(), console=console) as bar:
         task = bar.add_task("", total=None)
@@ -116,89 +135,201 @@ def cli_analyse(tracks, out, console, xml=False):
             bar.update(task, completed=done, total=total)
             if err:
                 console.print(f"[red]✘ analysis failed[/] {escape(label)} [dim]{escape(err)}[/]")
-        lib, failed, missing = analyse_tracks(tracks, out, progress)
+        lib, failed = analyse_files([(k, t) for k, t, _ in entries], root, progress, tags=tags)
     table = Table("Track", "BPM", "Key", "Hot cues", header_style="bold", title="Analysis")
-    for t in tracks:
-        if (f := track_file(out, t)) and (e := lib.get(f.relative_to(Path(out)).as_posix())):
-            a = e["analysis"]
-            table.add_row(escape(track_label(t)), f"{a['bpm']:.1f}" if a and a["bpm"] else "-", best_key(t, a) or "-",
-                          cues_text(a))
-    console.print(table)
-    if missing:
-        console.print(f"[yellow]{len(missing)} not downloaded, skipped.[/]")
-    if xml:
-        path = xml_path(out)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        write_rekordbox(lib, Path(out), path)
-        console.print(f"[bold green]Exported[/] → [cyan]{escape(str(path))}[/]\n[dim]rekordbox: Preferences › Advanced › Database › "
-                      "rekordbox xml, then the 'rekordbox xml' tree in the browser. DJUCED 6.3.2+: open the rekordbox.xml "
-                      "and import the playlists.[/]")
+    for k, t, _ in entries:
+        a = (lib.get(k) or {}).get("analysis")
+        table.add_row(escape(track_label(t)), f"{a['bpm']:.1f}" if a and a["bpm"] else "-", best_key(t, a) or "-",
+                      cues_text(a))
+    data.print(table)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    write_rekordbox(lib, root, path)
+    console.print(f"[bold green]Exported[/] → [cyan]{escape(str(path))}[/]\n[dim]rekordbox: Preferences › Advanced › Database › "
+                  "rekordbox xml, then the 'rekordbox xml' tree in the browser. DJUCED 6.3.2+: open the rekordbox.xml "
+                  "and import the playlists.[/]")
+    if failed:
+        sys.exit(1)
 
 
-def cli_list(login, console):
+def emit(data, title, headers, rows, records, as_json):
+    """Data on stdout: JSON records with --json, a Rich table on a terminal, else tab-separated lines for scripts."""
+    if as_json:
+        data.print_json(json.dumps(records, ensure_ascii=False))
+    elif data.is_terminal:
+        from rich.table import Table
+        table = Table(*headers, title=title, header_style="bold green")
+        table.columns[-1].overflow = "fold"  # last column = link / id: a cut one is useless
+        for r in rows:
+            table.add_row(*map(escape, r))
+        data.print(table)
+    else:
+        for r in rows:
+            print("\t".join(r))
+
+
+def cli_search(query, limit, pick, out, fmt, login, console, data, jobs=3, as_json=False):
+    """Search Spotify and print the songs; pick = "1,3" / "all" result numbers to download, None = just list."""
+    with console.status("Searching Spotify..."):
+        tracks = search(query, limit, login)
+        add_features(tracks)
+    if not tracks:
+        raise RuntimeError(f"Nothing found for “{query}”.")
+    for i, t in enumerate(tracks, 1):
+        t["n"], t["url"] = i, f"https://open.spotify.com/track/{t['id']}"
+    emit(data, f"Search: {query}", ("#", "Title", "Artists", "Album", "Time", "BPM", "Key", "Link"),
+         [(str(t["n"]), t["name"], ", ".join(t["artists"]), t["album"], mmss(t["duration"]),
+           f"{t['bpm']:.0f}" if t["bpm"] else "-", best_key(t) or "-", t["url"]) for t in tracks], tracks, as_json)
+    if pick is None:
+        if not as_json:
+            console.print("[dim]Download with: djacked search … -d 1,3 (result numbers) or -d all.[/]")
+        return
+    try:
+        nums = [] if pick == "all" else [int(n) for n in pick.split(",")]
+    except ValueError:
+        raise RuntimeError("-d takes result numbers like 1,3 or all.")
+    if bad := [n for n in nums if not 1 <= n <= len(tracks)]:
+        raise RuntimeError(f"No result number {', '.join(map(str, bad))} (1-{len(tracks)}).")
+    cli_download("Search", [tracks[n - 1] for n in nums] if nums else tracks, out, fmt, console, jobs)
+
+
+def cli_list(login, console, data, as_json=False):
     """Print the user's playlists with the id to pass on the command line."""
-    from rich.table import Table
     login = need_login(console, login)
     with console.status("Reading your library..."):
         rows = my_playlists(login)
-    table = Table("#", "Playlist", "Use as argument", title="Your playlists", header_style="bold green")
-    for i, (name, uri) in enumerate(rows, 1):
-        table.add_row(str(i), escape(name), uri)
-    console.print(table)
+    emit(data, "Your playlists", ("#", "Playlist", "Use as argument"), [(str(i), n, u) for i, (n, u) in enumerate(rows, 1)],
+         [{"name": n, "uri": u} for n, u in rows], as_json)
 
 
-def main():
-    """Entry point of the `djacked` command: parse the arguments and run the CLI or the TUI."""
-    tips = "\n".join(f"  {k:<5} {label}: {tip}" for k, (label, tip) in FORMATS.items())
-    ap = argparse.ArgumentParser(description="Download Spotify playlists with DJ metadata (no Premium needed).",
-                                 epilog=f"formats:\n{tips}", formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("playlist", nargs="?", help="playlist URL/URI/ID, or 'liked' for your Liked Songs")
-    cfg = settings()  # defaults set in the TUI settings (=)
+COMMANDS = ("download", "login", "logout", "list", "tui", "analyze", "search")
+
+
+def parser():
+    """The argument parser: one subcommand per action; defaults for -o/-f come from the TUI settings (=)."""
+    from importlib.metadata import PackageNotFoundError, version
+    try:
+        ver = version("djacked")
+    except PackageNotFoundError:  # frozen build without package metadata
+        ver = "unknown"
+    cfg = settings()
     out = cfg.get("out") or "downloads"
     fmt = cfg.get("format") if cfg.get("format") in FORMATS else "mp3"
-    ap.add_argument("-o", "--out", default=out, help=f"output folder (default: {out})")
-    ap.add_argument("-f", "--format", default=fmt, choices=FORMATS, help=f"audio format (default: {fmt}, see below)")
-    ap.add_argument("-j", "--jobs", type=int, default=3, choices=range(1, 9), metavar="1-8",
+    raw = argparse.RawDescriptionHelpFormatter
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--log", nargs="?", const=str(CACHE / "djacked.log"), metavar="FILE",
+                        help=f"write a debug log (status messages, errors with tracebacks, yt-dlp output); "
+                             f"default file: {CACHE / 'djacked.log'}")
+    dl = argparse.ArgumentParser(add_help=False)  # download options
+    dl.add_argument("-o", "--out", default=out, help=f"output folder (default: {out})")
+    dl.add_argument("-f", "--format", default=fmt, choices=FORMATS, help=f"audio format (default: {fmt}, see below)")
+    dl.add_argument("-j", "--jobs", type=int, default=3, choices=range(1, 9), metavar="1-8",
                     help="parallel downloads (default: 3; more can get you rate-limited by YouTube)")
-    ap.add_argument("--analyse", "--analyze", action="store_true",
-                    help="after downloading: detect beat grid + sections and set hot cues on Intro/Vocal/Chorus/Bridge/Outro "
-                         "(saved in <out>/djacked-library.json)")
-    ap.add_argument("--export", action="store_true",
-                    help="--analyse, then write rekordbox.xml (in <out>, or the export folder from the settings) with grid + hot cues + playlists "
-                         "(rekordbox and DJUCED 6.3.2+ import it)")
-    ap.add_argument("--tui", action="store_true", help="open the interactive Textual interface")
-    ap.add_argument("--login", action="store_true", help="log in to your Spotify account (interactive)")
-    ap.add_argument("--logout", action="store_true", help="forget the saved account")
-    ap.add_argument("--list", action="store_true", help="list your playlists")
-    ap.add_argument("--log", nargs="?", const=str(CACHE / "djacked.log"), metavar="FILE",
-                    help=f"write a debug log (status messages, errors with tracebacks, yt-dlp output); "
-                         f"default file: {CACHE / 'djacked.log'}")
-    args = ap.parse_args()
-    if args.log:
-        print(f"logging to {setup_log(args.log)}")
+    formats = "formats:\n" + "\n".join(f"  {k:<5} {label}: {tip}" for k, (label, tip) in FORMATS.items())
+    jsonopt = argparse.ArgumentParser(add_help=False)
+    jsonopt.add_argument("--json", action="store_true", help="print the results as JSON (for scripts)")
 
+    ap = argparse.ArgumentParser(prog="djacked", formatter_class=raw, description="""examples:
+  djacked https://open.spotify.com/playlist/xxxx -f aiff   download a playlist
+  djacked search daft punk one more time -d 1              find a song, download result 1
+  djacked analyze                                          beat grid + hot cues + rekordbox.xml
+  djacked tui                                              the interactive interface
+
+Download Spotify playlists with DJ metadata (no Premium needed).""",
+                                 epilog="`djacked <playlist> [options]` is short for `djacked download <playlist>`.\n"
+                                        "Help for one command: djacked <command> -h")
+    ap.add_argument("--version", action="version", version=f"djacked {ver}")
+    sub = ap.add_subparsers(dest="cmd", metavar="command")
+    p = sub.add_parser("download", parents=[dl, common], formatter_class=raw, epilog=formats,
+                       help="download a playlist (default command)", description="""examples:
+  djacked download https://open.spotify.com/playlist/xxxx
+  djacked liked -f m4a -j 5          (your Liked Songs; `download` can be left out)
+
+Download a playlist as DJ-tagged audio into <out>/<playlist>/. Run it again to resume.""")
+    p.add_argument("playlist", nargs="?", help="playlist URL/URI/ID, or 'liked' for your Liked Songs")
+    for flag in ("tui", "login", "logout", "list"):  # old flag style, still accepted
+        p.add_argument(f"--{flag}", dest="alias", action="store_const", const=flag, help=argparse.SUPPRESS)
+    p = sub.add_parser("tui", parents=[dl, common], formatter_class=raw, help="open the interactive interface",
+                       description="examples:\n  djacked tui\n  djacked tui https://open.spotify.com/playlist/xxxx\n\n"
+                                   "The interactive interface: Downloader, Analyzer and USB Manager tabs (h = keys).")
+    p.add_argument("playlist", nargs="?", help="playlist to load at start")
+    sub.add_parser("login", parents=[common], help="log in to your Spotify account (free is fine)",
+                   description="Opens a local login page that imports your Spotify login from your browser.")
+    sub.add_parser("logout", parents=[common], help="forget the saved account")
+    sub.add_parser("list", parents=[jsonopt, common], formatter_class=raw, help="list your playlists",
+                   description="examples:\n  djacked list\n  djacked list --json\n\nYour playlists, with the id to download them.")
+    p = sub.add_parser("analyze", parents=[common], formatter_class=raw, help="analyse songs + write rekordbox.xml",
+                       description=f"""examples:
+  djacked analyze
+  djacked analyze "{out}/My Playlist" --no-tags
+
+Beat grid, key and hot cues (Intro/Vocal/Chorus/Bridge/Outro) for every song in a folder, then rekordbox.xml
+(rekordbox and DJUCED 6.3.2+ import it) into the export folder: {xml_path('<folder>')}""")
+    p.add_argument("folder", nargs="?", default=out, help=f"download folder, or one playlist folder in it (default: {out})")
+    p.add_argument("--no-tags", action="store_true", help="don't write the hot cues into the audio files (Serato markers)")
+    p = sub.add_parser("search", parents=[dl, jsonopt, common], formatter_class=raw, epilog=formats,
+                       help="search songs on Spotify, -d to download", description="""examples:
+  djacked search daft punk one more time
+  djacked search -d 1,3 -f aiff fred again
+  djacked search --json -n 5 burial archangel
+
+Search songs on Spotify (no login needed); -d downloads them into <out>/Search/.""")
+    p.add_argument("query", nargs="+", help="what to look for")
+    p.add_argument("-n", "--limit", type=int, default=10, help="number of results (default: 10)")
+    p.add_argument("-d", "--download", metavar="N,N|all",  # one value: a list would swallow the query after it
+                   help="download these result numbers, e.g. 1,3, or all")
+    return ap
+
+
+def parse(argv):
+    """Parsed arguments; anything that isn't a command (a playlist, old --tui style flags) means `download`."""
+    if argv and argv[0] not in COMMANDS and argv[0] not in ("-h", "--help", "--version"):
+        argv = ["download", *argv]
+    ap = parser()
+    args = ap.parse_args(argv)
+    if args.cmd == "download":
+        args.cmd = args.alias or args.cmd
+        if args.cmd == "download" and not args.playlist:
+            ap.error("give a playlist, or a command: " + " / ".join(COMMANDS))
+    return ap, args
+
+
+def main(argv=None):
+    """Entry point of the `djacked` command. Messages, progress and errors go to stderr; results (tables, JSON) to stdout."""
     from rich.console import Console
-    console = Console()
+    ap, args = parse(sys.argv[1:] if argv is None else argv)
+    if not args.cmd:
+        ap.print_help()
+        return
+    console, data = Console(stderr=True), Console()
+    if args.log:
+        console.print(f"logging to {escape(str(setup_log(args.log)))}")
+    login = None
     try:
-        if args.logout:
+        if args.cmd == "analyze":
+            cli_analyze(args.folder, console, data, tags=not args.no_tags)
+        elif args.cmd == "logout":
             logout()
             console.print("Logged out.")
-        elif args.login:
+        elif args.cmd == "login":
             cli_login(console)
-        elif args.tui:
-            from .tui.app import run_tui  # Textual + terminal image probe only when the TUI is wanted
-            run_tui(args.playlist, args.out, args.format, session(), args.jobs)
-        elif args.list:
-            cli_list(session(), console)
-        elif args.playlist:
-            run_cli(args.playlist, args.out, args.format, session(), console, args.jobs, args.analyse, args.export)
         else:
-            ap.error("give a playlist, or use --tui / --list / --login")
+            login = session()
+            if args.cmd == "search":
+                cli_search(" ".join(args.query), args.limit, args.download, args.out, args.format, login, console, data,
+                           args.jobs, args.json)
+            elif args.cmd == "tui":
+                from .tui.app import run_tui  # Textual + terminal image probe only when the TUI is wanted
+                run_tui(args.playlist, args.out, args.format, login, args.jobs)
+            elif args.cmd == "list":
+                cli_list(login, console, data, args.json)
+            else:
+                run_cli(args.playlist, args.out, args.format, login, console, args.jobs)
     except KeyboardInterrupt:
         console.print("\n[yellow]Cancelled.[/]")
         sys.exit(130)
     except Exception as e:  # show a clean message instead of a traceback (the full one goes to --log)
         log.exception("fatal error")
-        hint = "\n[dim]Your Spotify login may have expired: run djacked --login.[/]" if "json" in str(e).lower() else ""
-        console.print(f"[bold red]Error:[/] {escape(str(e))}{hint}")
+        console.print(f"[bold red]Error:[/] {escape(str(e))}")
+        if login and not isinstance(e, OSError) and not login_valid(login):
+            console.print("[dim]Spotify no longer accepts your saved login: run djacked login.[/]")
         sys.exit(1)

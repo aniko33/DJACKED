@@ -8,8 +8,8 @@
 - [x] Rich CLI: progress bar, failure table, clean Ctrl+C with resume
 - [x] Parallel downloads (`-j`, TUI `j`/`J`) with per-track progress %
 - [x] Textual TUI (rekordbox-style): deck with cover (Kitty/Sixel terminals only) + DJ meters, multi-select browser (load several playlists), collection with background-highlight selection, download selected into per-playlist folders, pause/stop, copy/paste
-- [x] Analyse: beat grid + sections → hot cues on Intro/Vocal/Chorus/Bridge/Outro, cached in `djacked-library.json` (CLI `--analyse`, TUI `A` + cues column + deck CUES line)
-- [x] Export for rekordbox + DJUCED (rekordbox.xml): beat grid, hot cues + memory cues, playlists (CLI `--export`, TUI `x`, in the footer)
+- [x] Analyse: beat grid + sections → hot cues on Intro/Vocal/Chorus/Bridge/Outro, cached in `djacked-library.json` (CLI `djacked analyze [FOLDER]`, TUI `A` + cues column + deck CUES line)
+- [x] Export for rekordbox + DJUCED (rekordbox.xml): beat grid, hot cues + memory cues, playlists (CLI `djacked analyze`, TUI `x`, in the footer)
 - [x] README.md
 - [x] SoundCloud fallback + chooser in the TUI when no sure match (title + length)
 - [x] TUI tabs: Downloader / Analyzer (installed songs, A analyse, x export); copy-links removed
@@ -21,10 +21,14 @@
 - [x] Code review fixes (2026-12-06): kick-fitted beat grid on the attack (26/29 on the kick, was 9), key detection from audio, stricter upload matching (no karaoke/8D/other artist, Topic first), Analyzer `A` analyses missing / re-analyses when all done, `p` re-pick source, robust playlist parsing / session / cover, no mixed partial downloads, WebM from SoundCloud, duplicate names, `..` playlist names, XML control chars + real file length, clipboard hang, chooser left open after stop, pytest suite
 - [x] Renamed to DJACKED (old config/cache/library migrated automatically), GitHub prep: LICENSE (MIT), .gitignore, pyproject metadata, easy README + `docs/user-guide.md` (2026-12-07)
 - [x] GitHub Action: Linux AppImage + Windows .exe (PyInstaller, ffmpeg bundled), released on `v*` tags
+- [x] CLI subcommands: `djacked analyze [FOLDER]` (analyse + rekordbox.xml), `djacked search QUERY [-d 1,3|all]`; `--analyse`/`--export` removed (2026-12-08)
+- [x] Windows: native config/cache folders, Windows-safe file names, rekordbox Location, PowerShell clipboard + terminal paste, USB sticks via drive types (2026-12-08)
+- [x] USB Manager `u`: drive/folder as default download + export folder (2026-12-08)
+- [x] Review fixes (2026-12-08): CLI subcommands (`download/tui/login/logout/list/analyze/search`, old flags kept hidden), stdout = data / stderr = messages, `--json`, `--version`, examples in every `-h`, `analyze --no-tags`, real expired-login check; TUI: `q` asks while busy, `X` and `u` confirm, paste per tab, clipboard off the UI thread, toasts only for warnings
 - [x] ~~Listening deck~~ removed (lag in tmux; DJ software does playback better)
 
 ## Next (verify / fix)
-- [ ] First run of the build workflow (AppImage + Windows .exe): check both artifacts start, the TUI works in Windows Terminal, analysis (spawn) works on Windows
+- [ ] First run of the build workflow (AppImage + Windows .exe): check both artifacts start, the TUI works in Windows Terminal, analysis (spawn) works on Windows, ctrl+c/ctrl+v, USB sticks listed with their label
 - [x] Create the GitHub repo: done (github.com/aniko33/DJACKED); decide whether to publish fresh screenshots (current ones show personal playlists)
 - [ ] Import `rekordbox.xml` in rekordbox and in DJUCED: tracks load, grid sits on the beat, hot cues land on phrase starts
 - [ ] Check auto-cue quality on more genres (house, techno, hip-hop, live recordings)
