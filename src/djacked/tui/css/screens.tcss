@@ -72,7 +72,7 @@ FormatMenu { background: transparent; }
 /* rekordbox-preferences style: one line per setting, label column on the left, flat 1-row controls */
 /* SettingsScreen */
 SettingsScreen { align: center middle; background: #000000 70%; }
-#settings { width: 100; max-width: 95%; height: auto; padding: 1 2; background: #141414; border: solid $dj-accent; }
+#settings { width: 100; max-width: 95%; height: auto; max-height: 100%; overflow-y: auto; padding: 1 2; background: #141414; border: solid $dj-accent; }
 #settings .row { height: 1; margin-bottom: 1; }
 #settings .label { width: 18; color: #9e9e9e; }
 #settings .hint { height: 1; margin: 0 0 1 18; color: $dj-dim; }
