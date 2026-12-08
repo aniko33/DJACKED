@@ -28,7 +28,7 @@ def write_rekordbox(lib, out_root, path):
                            Tonality=best_key(t, a), Comments=_x(fields(t).get("COMMENT", "")),
                            Location="file://localhost" + f.resolve().as_uri()[len("file://"):])  # /C:/… on Windows
         for start, bpm in a.get("tempo", []):
-            ET.SubElement(tr, "TEMPO", Inizio=f"{start:.3f}", Bpm=f"{bpm:.2f}", Metro="4/4", Battito="1")
+            ET.SubElement(tr, "TEMPO", Inizio=f"{start:.3f}", Bpm=f"{bpm:.2f}", Metro=f"{a.get('meter') or 4}/4", Battito="1")
         for n, (start, lab) in enumerate(a.get("cues", [])):
             c = SECTION_COLORS.get(lab, "#ffffff")
             ET.SubElement(tr, "POSITION_MARK", Name=lab, Type="0", Start=f"{start:.3f}", Num=str(n),

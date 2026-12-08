@@ -27,6 +27,7 @@ def lib_on_disk(tmp_path):
 def test_export_all(tmp_path):
     written = export_all(lib_on_disk(tmp_path), tmp_path, tmp_path / "out" / "rekordbox.xml")
     assert [p.name for p in written] == ["rekordbox.xml", "collection.nml", "House.m3u8", "Techno.m3u8"]
+    assert 'Metro="4/4"' in (tmp_path / "out" / "rekordbox.xml").read_text()
     assert (tmp_path / "House" / "House.m3u8").read_text() == "#EXTM3U\n#EXTINF:1,A - Song\nA - Song.mp3\n"
     nml = ET.parse(tmp_path / "out" / "collection.nml").getroot()
     entries = nml.findall("COLLECTION/ENTRY")

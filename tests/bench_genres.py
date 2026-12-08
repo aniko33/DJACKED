@@ -111,6 +111,7 @@ if __name__ == "__main__":
         for label, hint in (("right hint", bpm), ("hint -4%", round(bpm * 0.96, 1)), ("no hint", None)):
             s = structure(y, hint)
             ok = octave_ok(s["bpm"] or 0, bpm)
+            ok = ok and s["meter"] == 4  # every bench track is 4/4
             bar = 240 / bpm  # bars start at 0 s: the first downbeat must sit on a bar line
             off = (s["downbeats"][0] % bar) if len(s["downbeats"]) else bar / 2
             db_ok = min(off, bar - off) < 0.07

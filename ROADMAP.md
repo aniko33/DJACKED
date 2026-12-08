@@ -44,8 +44,8 @@
 - [ ] Import `rekordbox.xml` in rekordbox and in DJUCED: tracks load, grid sits on the beat, hot cues land on phrase starts, the new memory loops show
 - [ ] Import `collection.nml` in Traktor: locations resolve (Windows drive letter, macOS volume), grid, hot cues, loops, key, playlists
 - [ ] Check auto-cue quality on **real** music of more genres: the synthetic bench (`tests/bench_genres.py`) now covers house, techno, deep house, hip-hop with swing, pop, DnB and an arranged house track with breakdown / drop; re-check the 29 real house tracks of the 2026-12-06 review (grid within 35 ms on 26) after the downbeat change, and live recordings
-- [ ] 3/4 music (waltzes): grids and cues assume 4/4, so bar 1 is meaningless there; detect the meter first
-- [ ] DnB without Spotify's BPM still gets 130.5 (¾ of 174): the first grid path accepts it at 30 % kick-on-beat; raising that threshold needs the real-track check above first
+- [x] 3/4 music: conservative meter detection from harmonic rhythm, bars of 3 for cues / loops, `Metro="3/4"` in rekordbox.xml (2026-12-08 night; checked on one real waltz, all 4/4 tracks unchanged). More real 3/4 and 6/8 examples would help tune it
+- [ ] DnB without Spotify's BPM still gets 130.5 (¾ of 174): the first grid path accepts it at 30 % kick-on-beat. Measured, not applied: the share of the full onset energy on that grid's beats is 0.21 for the synthetic DnB, but only 0.33 / 0.37 on real steady tracks (pop, ragtime) and ≥0.51 on the rest, so a "prefer the onset tempo below 0.25-0.35" rule has too thin a margin without real DnB and house to check it on (downloads from Spotify carry the BPM and are fine)
 - [ ] Copy to a real USB stick (`C`) on Windows and macOS: drive list, free-space check, CDJ reads the copied folders
 - [x] ~~pytest: `fields()` and `tag()` per format~~ (tests/test_tags.py)
 

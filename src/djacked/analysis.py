@@ -197,7 +197,7 @@ def structure(y, bpm_hint=None):
     tracked, beats = librosa.beat.beat_track(onset_envelope=onset, sr=sr, start_bpm=bpm_hint or 120, units="time")
     if len(beats) < 16:
         return {"bpm": None, "grid": np.array([]), "downbeats": np.array([]), "sections": [(0.0, dur, "Vocal")],
-                "dynamic": False, "key": None, "features": estimate_features(y, S, sr, hop, None)}
+                "dynamic": False, "meter": 4, "key": None, "features": estimate_features(y, S, sr, hop, None)}
     # Constant grid (like DJ software) when the kick sits on it through the track. The beat tracker's beats can't
     # judge this: it bends them towards its own first guess, so a better tempo (often Spotify's) would always lose.
     bpm, first = best_tempo(kick, fps, [float(np.atleast_1d(tracked)[0]), bpm_hint])
@@ -235,8 +235,9 @@ def structure(y, bpm_hint=None):
     frames = np.clip(librosa.time_to_frames(grid, sr=sr, hop_length=hop), 0, len(kick) - 1)
     # harmony only for constant grids (where the kick-only choice was measured as a coin toss); tracked grids of live
     # or classical music keep the kick-only choice (real-audio check: changed, unverifiable, on a waltz and Tchaikovsky)
-    phase = downbeat_phase(early[frames], chroma, frames, harmony=not dynamic)
-    downbeats = grid[phase::4]
+    meter = 4 if dynamic else detect_meter(chroma, frames)  # beats per bar: 3 only on clear evidence (waltz)
+    phase = downbeat_phase(early[frames], chroma, frames, harmony=not dynamic, beats=meter)
+    downbeats = grid[phase::meter]
     # sections: bar-synchronous timbre+harmony, agglomerative segmentation
     def z(m):
         return (m - m.mean(1, keepdims=True)) / (m.std(1, keepdims=True) + 1e-9)
@@ -293,21 +294,43 @@ def structure(y, bpm_hint=None):
         else:
             sections.append((t0, t1, lab))
     return {"bpm": float(60 / period), "grid": grid, "downbeats": downbeats, "sections": sections, "dynamic": dynamic,
-            "key": (key := detect_key(chroma)), "features": estimate_features(y, S, sr, hop, 60 / period, key)}
+            "meter": meter, "key": (key := detect_key(chroma)), "features": estimate_features(y, S, sr, hop, 60 / period, key)}
 
 
-def downbeat_phase(kick_at, chroma, frames, harmony=True):
+def beat_change(chroma, frames):
+    """Harmonic novelty entering each beat (1 - cosine of consecutive beat-averaged chroma)."""
+    beat_chroma = np.stack([chroma[:, a:b].mean(1) if b > a else chroma[:, min(a, chroma.shape[1] - 1)]
+                            for a, b in zip(frames, list(frames[1:]) + [chroma.shape[1]])], 1)
+    unit = beat_chroma / (np.linalg.norm(beat_chroma, axis=0, keepdims=True) + 1e-9)
+    return np.concatenate([[0.0], 1 - (unit[:, 1:] * unit[:, :-1]).sum(0)])
+
+
+def detect_meter(chroma, frames):
+    """3 when the harmony clearly changes every 3 (and 6) beats rather than every 4 (and 8), else 4.
+    Measured: a real waltz 0.53/0.45 at lags 3/6 vs -0.10/-0.05 at 4/8; every 4/4 track (synthetic bench, real jazz,
+    hip-hop, pop, ragtime) <= 0.19 at lag 3. Conservative: a wrong 3/4 would wreck a 4/4 grid, a missed one keeps
+    the old 4/4 behaviour."""
+    if len(frames) < 32:
+        return 4
+    nov = beat_change(chroma, frames)[1:]
+    nov = nov - nov.mean()
+    energy = float(np.dot(nov, nov)) + 1e-9
+
+    def ac(lag):
+        return float(np.dot(nov[:-lag], nov[lag:])) / energy
+    a3, a4, a6, a8 = ac(3), ac(4), ac(6), ac(8)
+    return 3 if a3 >= 0.35 and a6 >= 0.3 and a3 - a4 >= 0.3 and a6 - a8 >= 0.3 else 4
+
+
+def downbeat_phase(kick_at, chroma, frames, harmony=True, beats=4):
     """Which beat of 4 is the one: the phase with the most kick/bass AND the most harmonic change (chords and bass
     notes change on the one). Each score counts as its excess over the 4-phase mean, so a four-on-the-floor kick
     (the same on every beat: the old kick-only choice was a coin toss, 2 beats off on most house tracks) leaves the
     choice to the harmony, while a bass hit on the one still wins over a flat chord sequence."""
-    beat_chroma = np.stack([chroma[:, a:b].mean(1) if b > a else chroma[:, min(a, chroma.shape[1] - 1)]
-                            for a, b in zip(frames, list(frames[1:]) + [chroma.shape[1]])], 1)
-    unit = beat_chroma / (np.linalg.norm(beat_chroma, axis=0, keepdims=True) + 1e-9)
-    change = np.concatenate([[0.0], 1 - (unit[:, 1:] * unit[:, :-1]).sum(0)])  # novelty entering each beat
-    score = np.zeros(4)
+    change = beat_change(chroma, frames)  # novelty entering each beat
+    score = np.zeros(beats)
     for x in (np.asarray(kick_at, float), change) if harmony else (np.asarray(kick_at, float),):
-        per = np.array([x[p::4].mean() if len(x[p::4]) else 0 for p in range(4)])
+        per = np.array([x[p::beats].mean() if len(x[p::beats]) else 0 for p in range(beats)])
         score += per / (per.mean() + 1e-9) - 1
     return int(np.argmax(score))
 
@@ -338,7 +361,7 @@ def analyse(path, bpm_hint=None):
     s = structure(y, bpm_hint)
     db = [float(x) for x in s["downbeats"]]
     info = {"duration": round(len(y) / AUDIO_SR, 3), "key": s["key"], "features": s["features"], "version": VERSION,
-            "loudness": loudness(path)}  # file length for the XML; key: (pitch, mode)
+            "loudness": loudness(path), "meter": s["meter"]}  # file length for the XML; key: (pitch, mode)
     if not db:
         return {"bpm": s["bpm"], "tempo": [], "cues": [], **info}  # no beat found: BPM only (or none)
     # constant grid: one marker on the first downbeat (DJ software extends it); live drummer: piecewise fit
@@ -358,16 +381,17 @@ def analyse(path, bpm_hint=None):
         start = next((d for d in db if d >= a - 0.05), None)  # the first section starts at 0.0: snap to bar 1
         if start is not None and start < b:
             if len(tempo) == 1:  # keep cues exactly on the exported grid
-                g0, bar = tempo[0][0], 240 / tempo[0][1]
+                g0, bar = tempo[0][0], 60 * s["meter"] / tempo[0][1]
                 start = g0 + max(0, round((start - g0) / bar)) * bar
             cues.append([round(start, 3), lab])
     if len(cues) > 8:  # 8 hot cue pads: keep the first 7 and always the Outro
         cues = cues[:7] + cues[-1:]
-    return {"bpm": bpm, "tempo": tempo, "cues": cues, "loops": mix_loops(cues, s["sections"], tempo, db, info["duration"]),
+    return {"bpm": bpm, "tempo": tempo, "cues": cues,
+            "loops": mix_loops(cues, s["sections"], tempo, db, info["duration"], s["meter"]),
             **info}
 
 
-def mix_loops(cues, sections, tempo, downbeats, dur):
+def mix_loops(cues, sections, tempo, downbeats, dur, beats=4):
     """Loops for mixing in and out: 8 bars (4 if the part is shorter) from the Intro cue and from the Outro cue.
     [[start, end, name]] in seconds, on the exported grid (one tempo) or on the tracked downbeats."""
     out = []
@@ -377,7 +401,7 @@ def mix_loops(cues, sections, tempo, downbeats, dur):
             continue
         room = (ends.get(lab, dur) if lab == "Intro" else dur) - start
         if len(tempo) == 1:
-            bar = 240 / tempo[0][1]
+            bar = 60 * beats / tempo[0][1]
             n = 8 if room >= 8 * bar - 0.05 else 4 if room >= 4 * bar - 0.05 else 0
             end = start + n * bar
         else:

@@ -324,3 +324,28 @@ def test_filter():
         parse_filter("bpm:fast")
     with pytest.raises(ValueError):
         parse_filter("key:H")
+
+
+def test_meter():
+    from djacked.analysis import detect_meter, downbeat_phase
+    rng = np.random.default_rng(0)
+    frames = np.arange(96) * 10
+
+    def chroma(every):  # a new chord every `every` beats, a little noise
+        c = rng.random((12, 960)) * 0.05
+        for b in range(96):
+            chord = (b // every) * 5 % 12
+            c[[chord, (chord + 4) % 12, (chord + 7) % 12], b * 10:(b + 1) * 10] += 1
+        return c
+    assert detect_meter(chroma(3), frames) == 3  # waltz
+    assert detect_meter(chroma(4), frames) == 4 and detect_meter(chroma(8), frames) == 4
+    assert detect_meter(rng.random((12, 960)), frames) == 4  # no harmonic rhythm: stay 4/4
+    assert detect_meter(chroma(3), frames[:20]) == 4  # too short to tell
+    assert downbeat_phase(np.ones(96), np.roll(chroma(3), 10, axis=1), frames, beats=3) == 1
+
+
+def test_waltz_loops():
+    from djacked.analysis import mix_loops
+    bar = 60 * 3 / 150
+    loops = mix_loops([[0.0, "Intro"]], [(0, 4 * bar, "Intro")], [[0.0, 150.0]], [], 60, beats=3)
+    assert loops == [[0.0, round(4 * bar, 3), "Intro loop"]]

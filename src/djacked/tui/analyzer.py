@@ -113,6 +113,7 @@ class AnalyzerTab:
         key, t, a = self.installed[row]
         if a:
             grid = (f"[b]{a['bpm']:.1f}[/] BPM · " + ("constant grid" if len(a["tempo"]) == 1 else f"{len(a['tempo'])} tempo markers")
+                    + (f" · [b]{a['meter']}/4[/]" if a.get("meter", 4) != 4 else "")
                     if a["bpm"] else "no beat found")
         else:
             grid = f"[{DIM}]not analysed · A analyse[/]"
