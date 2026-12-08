@@ -2,6 +2,11 @@
 
 **Spend your time mixing, not preparing tracks.**
 
+> **About this project**
+> - 🤖 **Built with AI**: DJACKED is written with [Claude](https://claude.ai) (Anthropic's AI assistant).
+> - 🎧 **Personal use only**: I made it for my own activities outside work, like making and mixing music. It is shared as-is, with no support or guarantees.
+> - 🚧 **Still in development**: expect rough edges and changes. What's done and what's planned is in the [ROADMAP](ROADMAP.md).
+
 DJACKED is a time-saver for DJs. Preparing a set usually means hours of busywork: hunting down every track, tagging it, finding its BPM and key, setting beat grids and cue points one by one. DJACKED does that for you, in one go:
 
 - **Download**: paste a Spotify playlist link and get every track as a tagged audio file, in the format your gear plays. No Spotify Premium needed.
@@ -38,7 +43,7 @@ downloads/
 Ready-to-run files are on the [Releases page](https://github.com/aniko33/DJACKED/releases) — ffmpeg is included:
 
 - **Linux**: `DJACKED-x86_64.AppImage` → `chmod +x DJACKED-x86_64.AppImage && ./DJACKED-x86_64.AppImage` (no arguments = the interactive interface; add a playlist link to download from the command line)
-- **Windows**: `DJACKED.exe` → run it from **Windows Terminal**: `.\DJACKED.exe --tui`
+- **Windows**: `DJACKED.exe` → run it from **Windows Terminal**: `.\DJACKED.exe tui`
 
 Prefer installing from source? Follow the quick start below.
 
@@ -77,22 +82,25 @@ djacked https://open.spotify.com/playlist/xxxx -o ~/Music/DJ
 # Download faster (up to 8 at a time)
 djacked https://open.spotify.com/playlist/xxxx -j 6
 
+# Find a song and download result 1
+djacked search daft punk one more time -d 1
+
 # Get beat grids + hot cues and a rekordbox.xml to import
-djacked https://open.spotify.com/playlist/xxxx -f aiff --export
+djacked analyze downloads
 
 # Your Liked Songs and private playlists (log in once, free account is fine)
-djacked --login
-djacked --list
+djacked login
+djacked list
 djacked liked
 
 # Open the interactive interface
-djacked --tui
+djacked tui
 ```
 
 ## The interactive interface
 
 ```sh
-djacked --tui
+djacked tui
 ```
 
 Browse your playlists, pick tracks, download, analyse, export and check your USB stick — all from the keyboard. Three tabs: `1` Downloader, `2` Analyzer, `3` USB Manager.
@@ -105,15 +113,15 @@ Browse your playlists, pick tracks, download, analyse, export and check your USB
 | `/` | paste a playlist link | `p` | pick a different source for a song |
 | `f` | change format | `X` | remove duplicates (pick the format to keep) |
 
-Tab 3: **USB Manager** — pick a drive (`enter`) or type any folder (`/`); the left list shows its playlists (folders and M3U files), `↑↓` shows their songs with BPM, key, Camelot and whether they carry hot cues. `r` looks for drives again.
+Tab 3: **USB Manager** — pick a drive (`enter`) or type any folder (`/`); the left list shows its playlists (folders and M3U files), `↑↓` shows their songs with BPM, key, Camelot and whether they carry hot cues. `u` (after a confirm) makes that drive/folder the default download + export folder. `r` looks for drives again.
 
-Every tab: `n` selects what's left to do (not downloaded / not analysed), `c` selects tracks that mix harmonically with the one under the cursor, `esc` clears the selection, `s` / `S` sort by the next / previous column (or click any column header), `[` ascending, `]` descending, `ctrl+s` back to the original order, `=` settings, `q` quit.
+Every tab: `n` selects what's left to do (not downloaded / not analysed), `c` selects tracks that mix harmonically with the one under the cursor, `esc` clears the selection, `s` / `S` sort by the next / previous column (or click any column header), `[` ascending, `]` descending, `ctrl+s` back to the original order, `=` settings, `q` quit (asks first while something runs).
 
 Press **`h`** for the full list of keys. The bottom bar shows only the main ones.
 
 ## Import into rekordbox or DJUCED
 
-1. Run `djacked <playlist> --export` (or press `x` in the Analyzer tab).
+1. Run `djacked analyze` (or press `x` in the Analyzer tab).
 2. **rekordbox:** *Preferences → Advanced → Database → rekordbox xml* → choose `downloads/rekordbox.xml`, then right-click a playlist under *rekordbox xml → djacked* → *Import Playlist*.
    **DJUCED 6.3.2+:** open `rekordbox.xml` in DJUCED's browser → right-click a playlist → *Import*.
 
@@ -130,7 +138,7 @@ Press **`h`** for the full list of keys. The bottom bar shows only the main ones
 
 **Where does the audio come from?** Spotify gives the track list and metadata; the audio is found on YouTube Music (the official audio, by ISRC when known), then YouTube and SoundCloud, and matched by title, artist and length. When it isn't sure, the interface lets you choose.
 
-**Is my password safe?** DJACKED never asks for it. `--login` copies your existing Spotify browser login, and stores it only on your computer.
+**Is my password safe?** DJACKED never asks for it. `djacked login` copies your existing Spotify browser login, and stores it only on your computer.
 
 **Which format should I pick?** `mp3` plays everywhere. For CDJs/rekordbox lossless, pick `aiff`. Avoid `opus`/`webm` for DJ software.
 
