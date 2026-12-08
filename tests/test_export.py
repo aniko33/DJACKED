@@ -43,6 +43,14 @@ def test_export_all(tmp_path):
     assert [n.get("NAME") for n in nml.iter("NODE") if n.get("TYPE") == "PLAYLIST"] == ["House", "Techno"]
 
 
+def test_nml_locations_on_windows_and_macos():
+    from pathlib import PurePosixPath, PureWindowsPath
+    assert nml_location(PureWindowsPath(r"C:\Users\me\Music\a b\x.mp3"), "win32") == ("C:", "/:Users/:me/:Music/:a b/:", "x.mp3")
+    assert nml_location(PureWindowsPath(r"E:\House\x.mp3"), "win32") == ("E:", "/:House/:", "x.mp3")
+    assert nml_location(PurePosixPath("/Volumes/STICK/House/x.mp3"), "darwin") == ("STICK", "/:House/:", "x.mp3")
+    assert nml_location(PurePosixPath("/Users/me/Music/x.mp3"), "darwin") == ("Macintosh HD", "/:Users/:me/:Music/:", "x.mp3")
+
+
 def test_nml_helpers(tmp_path):
     vol, dir_, file = nml_location(tmp_path / "a b" / "x.mp3")
     assert file == "x.mp3" and dir_.startswith("/:") and dir_.endswith("a b/:")

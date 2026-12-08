@@ -39,6 +39,7 @@
   - Docs: ReccoBeats in the FAQ (what leaves the computer), `.python-version` = oldest supported Python (3.12, like the builds)
 
 ## Next (verify / fix)
+- [ ] First run of the new tests workflow (`tests.yml`: pytest on Linux / Windows / macOS): it runs the whole suite on the two systems this was never tried on
 - [ ] First run of the build workflow (AppImage + Windows .exe): check both artifacts start, the TUI works in Windows Terminal, analysis (spawn) works on Windows, ctrl+c/ctrl+v, USB sticks listed with their label. Linux PyInstaller onedir with the workflow's flags built and smoke-tested locally on 2026-12-08 (CSS bundled for the themes, `analyze` with worker processes and the bundled ffmpeg, TUI driven in a pseudo-terminal: tabs, filter, quit)
 - [x] Create the GitHub repo: done (github.com/aniko33/DJACKED); decide whether to publish fresh screenshots (current ones show personal playlists)
 - [ ] Import `rekordbox.xml` in rekordbox and in DJUCED: tracks load, grid sits on the beat, hot cues land on phrase starts, the new memory loops show

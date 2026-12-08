@@ -58,6 +58,10 @@ git -C /tmp/rekordcrate sparse-checkout set data/pdb
 DJACKED_PDB_FIXTURE=/tmp/rekordcrate/data/pdb/num_rows/export.pdb uv run pytest tests/test_usb.py
 ```
 
+## CI
+
+`.github/workflows/tests.yml` runs pytest (with the independent format readers below) on Linux, Windows and macOS with Python 3.12, and on Linux with 3.14, on every push and pull request, plus the synthetic genre bench on Linux. `build.yml` makes the release builds on version tags. Windows / macOS path rules (Traktor volumes, Serato drive-relative paths) are also unit-tested from any OS with `PureWindowsPath` / `ntpath`.
+
 ## Independent format checks
 
 Some tests read djacked's files back with other people's parsers, which djacked doesn't depend on; they're skipped unless installed:

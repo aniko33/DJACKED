@@ -60,16 +60,18 @@ def write_m3us(lib, out_root):
 NML_TYPES = {"cue": "0", "grid": "4", "loop": "5"}
 
 
-def nml_location(path):
-    """(VOLUME, DIR, FILE) the way Traktor stores a path: DIR is '/:a/:b/:' with the volume taken off the front."""
-    path = Path(path).resolve()
-    if sys.platform == "win32":
+def nml_location(path, platform=sys.platform):
+    """(VOLUME, DIR, FILE) the way Traktor stores a path: DIR is '/:a/:b/:' with the volume taken off the front.
+    A real Path is resolved first; a PureWindowsPath / PurePosixPath (tests of the other OS) is taken as it is."""
+    if isinstance(path, str) or isinstance(path, Path):
+        path = Path(path).resolve()
+    if platform == "win32":
         p = PureWindowsPath(path)
         volume, parts = p.drive, p.parts[1:-1]
-    elif sys.platform == "darwin" and path.parts[1:2] == ("Volumes",):
+    elif platform == "darwin" and path.parts[1:2] == ("Volumes",):
         volume, parts = path.parts[2], path.parts[3:-1]
     else:  # macOS boot disk / Linux (Traktor doesn't run there, but the file stays valid)
-        volume, parts = ("Macintosh HD" if sys.platform == "darwin" else ""), path.parts[1:-1]
+        volume, parts = ("Macintosh HD" if platform == "darwin" else ""), path.parts[1:-1]
     return volume, "/:" + "".join(f"{p}/:" for p in parts), path.name
 
 

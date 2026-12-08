@@ -1,4 +1,5 @@
 """Serato crates: bytes read back by serato-tools (optional), library choice, drive-relative paths."""
+import os
 from pathlib import Path
 
 import pytest
@@ -31,8 +32,10 @@ def test_which_library(tmp_path, monkeypatch):
     assert serato.serato_library(stick / "House" / "x.mp3") == (stick / "_Serato_", stick)  # the stick's own
     assert serato.serato_library(home / "dl" / "x.mp3") is None  # no home library yet: nothing written
     (home / "Music" / "_Serato_").mkdir()
-    assert serato.serato_library(home / "dl" / "x.mp3") == (home / "Music" / "_Serato_", Path("/"))
-    assert serato.relpath(home / "dl" / "x.mp3", Path("/")) == str(home / "dl" / "x.mp3").lstrip("/")
+    system = Path(home.resolve().anchor)  # / or C:\
+    assert serato.serato_library(home / "dl" / "x.mp3") == (home / "Music" / "_Serato_", system)
+    expect = os.path.splitdrive(str((home / "dl" / "x.mp3").resolve()))[1].replace(os.sep, "/").lstrip("/")
+    assert serato.relpath(home / "dl" / "x.mp3", system) == expect
     assert serato.write_crates({"Empty": []}) == []
 
 
@@ -44,3 +47,13 @@ def test_export_writes_crates_only_when_asked(tmp_path, monkeypatch):
     assert not [w for w in export_all(lib, tmp_path, tmp_path / "rekordbox.xml") if w.suffix == ".crate"]
     crates = [w.name for w in export_all(lib, tmp_path, tmp_path / "rekordbox.xml", serato=True) if w.suffix == ".crate"]
     assert crates == ["djacked%%House.crate", "djacked%%Techno.crate"]
+
+
+def test_paths_like_serato_on_windows_and_macos():
+    import ntpath
+    import posixpath
+    assert serato.relpath(r"E:\House\A - x.mp3", "E:\\", ntpath) == "House/A - x.mp3"  # a stick's own library
+    assert serato.relpath(r"C:\Users\me\Music\dl\x.mp3", "C:\\", ntpath) == "Users/me/Music/dl/x.mp3"  # home library
+    assert serato.relpath(r"D:\Music\x.mp3", "C:\\", ntpath) == "Music/x.mp3"  # another drive: the drive is dropped
+    assert serato.relpath("/Volumes/STICK/House/x.mp3", "/Volumes/STICK", posixpath) == "House/x.mp3"
+    assert serato.relpath("/Volumes/STICK/House/x.mp3", "/", posixpath) == "Volumes/STICK/House/x.mp3"

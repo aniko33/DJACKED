@@ -1,0 +1,44 @@
+# Tests on every push and pull request: Linux, Windows and macOS (the code has OS-specific paths for Traktor, Serato,
+# USB drives and the TUI), on the oldest supported Python and the newest. The independent format readers
+# (pyrekordbox, traktor-nml-utils, serato-tools) are added only here: they aren't djacked dependencies.
+name: tests
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pytest:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python: ["3.12"]
+        include:
+          - os: ubuntu-latest
+            python: "3.14"
+    runs-on: ${{ matrix.os }}
+    env:
+      UV_PYTHON: ${{ matrix.python }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2  # this action publishes no major-only tag
+      - name: ffmpeg (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -yq ffmpeg
+      - name: ffmpeg (macOS)
+        if: runner.os == 'macOS'
+        run: brew install ffmpeg
+      - name: ffmpeg (Windows)
+        if: runner.os == 'Windows'
+        run: choco install ffmpeg -y --no-progress
+      - name: pytest
+        run: uv run --with pyrekordbox --with traktor-nml-utils --with serato-tools pytest -q
+      - name: synthetic genre bench
+        if: runner.os == 'Linux' && matrix.python == '3.12'
+        run: uv run python tests/bench_genres.py

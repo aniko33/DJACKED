@@ -60,16 +60,17 @@ def serato_library(path):
     return None
 
 
-def relpath(file, root):
-    """A track path as Serato stores it: relative to root, '/'-separated, no drive."""
-    path = str(Path(file).resolve())
+def relpath(file, root, osp=os.path):
+    """A track path as Serato stores it: relative to root, '/'-separated, no drive. osp: the os.path module of the
+    system the path is from (ntpath / posixpath in tests; the real path is resolved first only with the native one)."""
+    path = str(Path(file).resolve()) if osp is os.path else str(file)
     try:
-        rel = os.path.relpath(path, root)
+        rel = osp.relpath(path, str(root))
     except ValueError:  # another drive than the home library's (Windows): Serato just drops the drive letter
-        rel = os.path.splitdrive(path)[1]
+        rel = osp.splitdrive(path)[1]
     if rel.startswith(".."):  # outside root (a symlinked folder…): the path without its drive, like Serato
-        rel = os.path.splitdrive(path)[1]
-    return rel.replace(os.sep, "/").lstrip("/")
+        rel = osp.splitdrive(path)[1]
+    return rel.replace(osp.sep, "/").lstrip("/")
 
 
 def write_crates(groups, library=None):
