@@ -199,7 +199,7 @@ A **✔** next to a track means it's already on disk.
 
 ### Tab 2: Analyzer
 
-Lists every song already downloaded to your output folder (from all playlists), so you can prepare them for your DJ software.
+Lists every song already downloaded to your output folder, so you can prepare them for your DJ software. The **playlists** list on the left shows **★ all songs** or one playlist only: move through it with `↑↓` (`tab` to get there). `A`, `x`, `n`, `c` and sorting then work on the songs shown.
 
 | Key | Action |
 |-----|--------|
@@ -220,12 +220,14 @@ Lists every song already downloaded to your output folder (from all playlists), 
 Look at what's on a USB stick (or any folder) before a gig.
 
 1. Plug the stick in. It shows up in **drives** (top left) with its free space; your download folder is listed there too. Not there? Press **`r`** to look again, or **`/`** and type any folder path (an SD card, another disk…).
-2. **`enter`** on a drive opens it. The **playlists** list shows:
+2. **`enter`** on a drive opens it. The **playlists** tree shows:
    - **★ all songs** on it;
-   - every **M3U / M3U8** playlist (▤);
-   - every **folder** with music in it (the way most DJ sticks, and DJACKED's own downloads, are organised).
+   - its **folders as a tree**, the way they are on the stick (most DJ sticks, and DJACKED's own downloads, use folders as playlists). A folder with only subfolders shows every song below it. `enter` folds / unfolds a folder;
+   - every **M3U / M3U8** playlist (▤), inside the folder where the file is.
 3. **`u`** makes the open drive (or the drive under the cursor in the drives list) your **default download and export folder** (it asks first, showing the old and new folders): new downloads and `rekordbox.xml` go straight onto the stick. Change it back in settings (`=`).
 4. Move through the playlists with **`↑↓`**: the songs on the right show title, artist, folder, **BPM, key, Camelot, length, format** and **cues** (✔ = the file has hot cues in its tags, e.g. written by DJACKED's analysis).
+
+5. **`p`** creates a **new playlist**: select songs (`space`, shift+arrows, `c` for harmonic matches…), press `p` and type a name. It's saved as `<name>.m3u8` in the open drive or folder, in the order shown, with paths relative to the playlist (so it still works when the stick gets another drive letter). Nothing selected = every song shown. rekordbox, Serato, VLC and most players open M3U8 files.
 
 Sorting (`s`, `[`, `]`, `ctrl+s`), selection and `c` (harmonic matches) work like in the other tabs.
 

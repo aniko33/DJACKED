@@ -69,16 +69,28 @@ def track_from_file(f):
 
 
 def installed(out_root):
-    """Every finished download under out_root/<playlist>/: [(key, track, analysis or None)], sorted by path."""
+    """Every finished song under out_root, at any depth (djacked's <playlist>/ folders, but also songs at the top
+    of a USB stick or in Artist/Album trees): [(key, track, analysis or None)], sorted by path."""
+    from .usb import MAX_DEPTH, SKIP  # usb imports this module
     out_root = Path(out_root)
     lib = library(out_root)
     found = []
-    for f in sorted(out_root.glob("*/*")):
-        if f.suffix[1:] in FORMATS and ".part" not in f.suffixes:
-            key = f.relative_to(out_root).as_posix()
-            e = lib.get(key) or {}
-            found.append((key, e.get("track") or track_from_file(f), e.get("analysis")))
-    return found
+    for dirpath, dirnames, filenames in os.walk(out_root):
+        here = Path(dirpath)
+        depth = len(here.relative_to(out_root).parts)
+        dirnames[:] = [d for d in dirnames if not d.startswith(".") and d not in SKIP and depth < MAX_DEPTH]
+        for name in filenames:
+            f = here / name
+            if f.suffix[1:].lower() in FORMATS and ".part" not in f.suffixes and not name.startswith("."):
+                key = f.relative_to(out_root).as_posix()
+                e = lib.get(key) or {}
+                found.append((key, e.get("track") or track_from_file(f), e.get("analysis")))
+    return sorted(found, key=lambda e: e[0])
+
+
+def folder(key):
+    """The playlist folder of a library key ('House/x.mp3' -> 'House', 'x.mp3' -> '' = the top folder)."""
+    return key.rpartition("/")[0]
 
 
 def duplicates(keys):
@@ -103,7 +115,8 @@ def remove_duplicates(out_root, keys, fmt):
 
 def analyse_files(entries, out_root, progress=None, force=False, tags=True):
     """Analyse [(key, track)] files (beat grid + hot cues on Intro/Vocal/Chorus/Bridge/Outro) that aren't analysed
-    yet and save them in djacked-library.json. progress(done, total, label, error) is called after each one.
+    yet and save them in djacked-library.json. progress(done, total, label, error) is called once at the start
+    (done=0, label=None: the total is known) and after each one.
     force=True analyses them again even if done; tags=False doesn't write cues into the files. Returns (library, failed labels)."""
     out_root = Path(out_root)
     lib = library(out_root)
@@ -112,6 +125,8 @@ def analyse_files(entries, out_root, progress=None, force=False, tags=True):
     # separate processes: librosa holds the GIL, and analysis is CPU-bound (a few seconds per track)
     ex = ProcessPoolExecutor(max(1, min(3, (os.cpu_count() or 2) // 2)), mp_context=multiprocessing.get_context("spawn" if sys.platform == "win32" else "forkserver"), initializer=quiet_worker)
     try:
+        if progress:
+            progress(0, len(todo), None, None)
         futures = {ex.submit(analyse, out_root / k, t["bpm"]): (k, t) for k, t in todo}
         for i, fut in enumerate(as_completed(futures), 1):
             k, t = futures[fut]

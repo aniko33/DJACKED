@@ -113,7 +113,9 @@ Browse your playlists, pick tracks, download, analyse, export and check your USB
 | `/` | paste a playlist link | `p` | pick a different source for a song |
 | `f` | change format | `X` | remove duplicates (pick the format to keep) |
 
-Tab 3: **USB Manager** — pick a drive (`enter`) or type any folder (`/`); the left list shows its playlists (folders and M3U files), `↑↓` shows their songs with BPM, key, Camelot and whether they carry hot cues. `u` (after a confirm) makes that drive/folder the default download + export folder. `r` looks for drives again.
+Tab 2 has a **playlists** list on the left: pick one to see (and analyse) only its songs.
+
+Tab 3: **USB Manager** — pick a drive (`enter`) or type any folder (`/`); the left tree shows its folders and M3U playlists, `↑↓` shows their songs with BPM, key, Camelot and whether they carry hot cues. `u` (after a confirm) makes that drive/folder the default download + export folder. `p` makes a new M3U playlist on the stick from the selected songs. `r` looks for drives again.
 
 Every tab: `n` selects what's left to do (not downloaded / not analysed), `c` selects tracks that mix harmonically with the one under the cursor, `esc` clears the selection, `s` / `S` sort by the next / previous column (or click any column header), `[` ascending, `]` descending, `ctrl+s` back to the original order, `=` settings, `q` quit (asks first while something runs).
 

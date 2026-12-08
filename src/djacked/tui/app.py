@@ -1,152 +1,41 @@
-"""The Textual app: Downloader tab (browse, load, download) and Analyzer tab (installed songs, analyse, export)."""
-import io
-import json
+"""The Textual app: layout, key bindings, tab switching and the event routing shared by the three tabs."""
 import logging
-import os
 import re
 import sys
 import threading
 from pathlib import Path
 
-import requests
-from PIL import Image as PILImage
-from rich.markup import escape
 from rich.text import Text
 from textual import work
 from textual.app import App
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
-from textual.widgets import Footer, Input, ProgressBar, Static, TabbedContent, TabPane
-from textual_image.renderable import Image as AutoRenderable
-from textual_image.renderable.sixel import Image as SixelRenderable
-from textual_image.renderable.tgp import Image as TGPRenderable
+from textual.widgets import Footer, Input, ProgressBar, Static, TabbedContent, TabPane, Tree
 from textual_image.widget import Image as CoverImage  # must be imported before the app starts (terminal probe)
 
-from ..analysis import VERSION
-from ..config import FEATURES, FORMATS, SECTION_COLORS, SECTION_TAGS
-from ..download import download, repick
-from ..features import add_features
-from ..library import analyse_files, duplicates, installed, remove_duplicates
+from ..config import FEATURES
 from ..logs import log
-from ..rekordbox import write_rekordbox
-from ..spotify import load, my_playlists, playlist_id
-from ..tracks import best_key, track_file, track_label
-from ..usb import drives, scan, song_info
-from ..util import Control, Stopped, cache_get, cache_put, cues_text, mmss, safe, save_settings, settings, xml_path
+from ..util import Stopped, save_settings, short
+from .analyzer import AnalyzerTab
 from .clipboard import clip_get, clip_set
-from .screens import ChooseScreen, ConfirmScreen, DupesScreen, HelpScreen, FormatMenu, LoginScreen, QuitScreen, SettingsScreen, plural
-from .theme import ACCENT, DIM, STATUS, cam_cell, cue_tags, feat_cell, meter, pct
-from .widgets import SelTable
-
-
-FEATURE_KEYS = {short: name for name, short in FEATURES}
-
-
-def sort_value(col, t, a=None, extra=None):
-    """Sort value of one column for a track (+ its analysis, + table-only columns in extra); None = unknown (listed last)."""
-    if extra and col in extra:
-        return extra[col]
-    if col == "bpm":
-        return (a or {}).get("bpm") or t["bpm"]
-    if col in ("key", "cam"):  # Camelot wheel order 1A 1B 2A …, so neighbours on the wheel sit together
-        m = re.match(r"(\d+)([AB])$", getattr(cam_cell(t, a), "plain", ""))
-        return (int(m[1]), m[2]) if m else None
-    if col == "time":
-        return t["duration"] or None
-    if col in FEATURE_KEYS:  # ReccoBeats, else the analysis' estimate (same as the cell shows)
-        v = (t.get("features") or {}).get(FEATURE_KEYS[col])
-        return v if v is not None else ((a or {}).get("features") or {}).get(FEATURE_KEYS[col])
-    if col in ("title", "artist"):
-        return (t["name"] if col == "title" else ", ".join(t["artists"])).casefold() or None
-    if col in ("pl", "playlist"):
-        return (t.get("playlist") or "").casefold() or None
-    if col == "cues":
-        return len(a["cues"]) if a and a.get("cues") else None
-    return None
-
-
-def camelot_match(a, b):
-    """Camelot keys (number, letter) that mix: same number (incl. relative major/minor) or ±1 with the same letter."""
-    return a[0] == b[0] or (a[1] == b[1] and (a[0] - b[0]) % 12 in (1, 11))
-
-
-def sort_rows(items, col, reverse, track):
-    """items sorted by column col (track(item) -> (t, a, extra)); stable, unknown values last in both directions."""
-    vals = [(sort_value(col, *track(x)), x) for x in items]
-    known = sorted((p for p in vals if p[0] is not None), key=lambda p: p[0], reverse=reverse)
-    return [x for _, x in known] + [x for v, x in vals if v is None]
-
-
-def short(path):
-    """A path as short as possible for titles: relative to the current folder, else with ~ for home."""
-    path = Path(path).expanduser().resolve()
-    for base, prefix in ((Path.cwd(), ""), (Path.home(), "~" + os.sep)):
-        try:
-            return prefix + str(path.relative_to(base)) if path != base else (prefix.rstrip(os.sep) or ".")
-        except ValueError:
-            continue
-    return str(path)
+from .downloader import DownloaderTab
+from .screens import ChooseScreen, FormatMenu, HelpScreen, LoginScreen, QuitScreen, SettingsScreen
+from .sorting import camelot_match, sort_value
+from .theme import DIM
+from .usb_tab import UsbTab
+from .widgets import GRAPHICS, SelTable
 
 
 SPOTIFY_LINK = re.compile(r"open\.spotify\.com/.*playlist/|spotify:playlist:|^liked$", re.I)
 
 
-# Cover art only where the terminal has a real image protocol (Kitty/Sixel); no block-art fallback.
-GRAPHICS = AutoRenderable in (TGPRenderable, SixelRenderable)
-
-
-class DjackedApp(App):
-    """Main window: a Downloader and an Analyzer tab over a shared status bar."""
+class DjackedApp(DownloaderTab, AnalyzerTab, UsbTab, App):
+    """Main window: Downloader, Analyzer and USB Manager tabs over a shared status bar.
+    Each tab's methods live in its mixin (downloader.py, analyzer.py, usb_tab.py); bindings, layout, the
+    event routing shared by the tabs, sorting/selection, clipboard and quit stay here. Styles: css/*.tcss."""
     TITLE = "djacked"
     ENABLE_COMMAND_PALETTE = False
-    CSS = f"""
-    Screen {{ background: #0c0c0c; color: #c6c6c6; }}
-    * {{ scrollbar-size-vertical: 1; scrollbar-background: #0c0c0c; scrollbar-color: #303030; }}
-    #head {{ height: 1; padding: 0 1; background: #141414; color: {ACCENT}; text-style: bold; }}
-
-    #deck {{ height: 8; background: #0c0c0c; border: solid #303030; border-title-color: #808080; padding: 0 1; }}
-    #cover {{ width: 12; height: 6; margin-right: 2; }}
-    #deckinfo {{ width: 1fr; height: 6; }}
-
-    #toolbar {{ height: 1; margin-top: 1; }}
-    #source {{ border: none; height: 1; padding: 0 1; width: 1fr; background: #141414; color: #e4e4e4; }}
-    #source:focus {{ background: #1c1c1c; }}
-    #source > .input--placeholder {{ color: {DIM}; }}
-    #fmt {{ width: auto; padding: 0 1; background: #262626; color: #e4e4e4; margin-left: 1; }}
-    #fmt:hover {{ background: #303030; }}
-
-    #tabs {{ height: 1fr; }}
-    #tabs > ContentSwitcher {{ height: 1fr; }}
-    TabPane {{ padding: 0; height: 1fr; }}
-    Tabs {{ background: #0c0c0c; }}
-    #main {{ height: 1fr; }}
-    #ainfo {{ height: auto; max-height: 10; background: #0c0c0c; border: solid #303030; border-title-color: #808080; padding: 0 1; }}
-    #atable {{ height: 1fr; }}
-    #usbbar {{ height: 1; margin-top: 1; }}
-    #usbpath {{ border: none; height: 1; padding: 0 1; width: 1fr; background: #141414; color: #e4e4e4; }}
-    #usbpath:focus {{ background: #1c1c1c; }}
-    #usbpath > .input--placeholder {{ color: {DIM}; }}
-    #usbmain {{ height: 1fr; }}
-    #usbleft {{ width: 36; }}
-    #drives {{ height: auto; max-height: 10; }}
-    #usblists {{ height: 1fr; }}
-    #usbsongs {{ width: 1fr; }}
-    SelTable {{ background: #0c0c0c; border: solid #303030; border-title-color: #808080; }}
-    SelTable:focus {{ border: solid {ACCENT}; border-title-color: {ACCENT}; }}
-    SelTable > .datatable--header {{ background: #141414; color: #808080; text-style: none; }}
-    SelTable > .datatable--cursor {{ background: #1d3b53; color: #ffffff; }}
-    SelTable > .datatable--hover {{ background: #141414; }}
-    #playlists {{ width: 30; overflow-x: hidden; }}
-    #tracks {{ width: 1fr; }}
-
-    #bottom {{ height: 1; padding: 0 1; background: #141414; }}
-    #bar {{ width: 30; display: none; }}
-    #bar.busy {{ display: block; }}
-    #bar Bar > .bar--bar {{ color: {ACCENT}; background: #303030; }}
-    #bar Bar > .bar--complete {{ color: {ACCENT}; }}
-    #status {{ width: 1fr; color: #9e9e9e; padding-left: 1; }}
-    Footer {{ background: #0c0c0c; }}
-    """
+    CSS_PATH = ["css/app.tcss", "css/screens.tcss"]
     BINDINGS = [
         Binding("1", "tab('downloader')", "downloader", show=False),
         Binding("2", "tab('analyzer')", "analyzer", show=False),
@@ -159,6 +48,7 @@ class DjackedApp(App):
         Binding("/", "focus_usbpath", "path"),
         Binding("r", "usb_rescan", "rescan"),
         Binding("u", "usb_default", "use as default folder"),
+        Binding("p", "usb_playlist", "new playlist"),
         Binding("A", "analyse", "analyse"),
         Binding("x", "export", "export xml"),
         Binding("s", "sort(1)", "sort"),
@@ -185,7 +75,7 @@ class DjackedApp(App):
 
     DOWNLOADER = {"download", "stop", "cycle_format", "jobs", "login", "focus_source", "select_new"}
     ANALYZER = {"analyse", "export", "repick", "dedupe", "select_unanalysed"}
-    USB = {"focus_usbpath", "usb_rescan", "usb_default"}
+    USB = {"focus_usbpath", "usb_rescan", "usb_default", "usb_playlist"}
 
     def check_action(self, action, parameters):
         """Each tab only shows (and runs) its own keys; stop only while downloading, login only as a guest."""
@@ -216,6 +106,9 @@ class DjackedApp(App):
             if self.usb_root:
                 self.say(f"{short(self.usb_root)} · ↑↓ in the playlists shows their songs · enter on a drive or / opens another")
         else:
+            # focus into the shown tab: else Textual hands the hidden table's focus to its neighbour
+            # (the Analyzer's playlist list), and focusing that switches back to its tab
+            self.query_one("#tracks", SelTable).focus()
             self.say(self.idle_message())
         self.head()
 
@@ -230,12 +123,14 @@ class DjackedApp(App):
         self.fetch_gen = 0  # bumped per playlist load; a slower, older load must not overwrite a newer one
         self.installed = []  # analyzer rows as shown (sorted): (file key, track, analysis)
         self.ainstalled = []  # the same rows in folder order
+        self.afilter, self.afolders = None, [None]  # Analyzer side list: playlist folder shown (None = all)
         self.covers = {}  # url -> PIL image
         self.multi = False  # several playlists loaded (adds a playlist column)
         self.order = []  # collection in playlist order (self.tracks is the sorted view the table shows)
         self.sort = {"tracks": None, "atable": None, "usbsongs": None}  # table id -> (column key, descending) or None
         # USB Manager: drives shown, open drive/folder, its playlists, songs of the open playlist (sorted view + order)
         self.drive_rows, self.usb_root, self.usb_lists, self.usb_songs, self.usb_order = [], None, [], [], []
+        self.usb_nlists = 0  # real playlists on the drive (usb_lists also holds folder-tree nodes)
         self.usb_meta, self.usb_gen = {}, 0  # song_info per path (tags are slow on USB sticks); stale-worker guard
 
     def compose(self):
@@ -254,14 +149,16 @@ class DjackedApp(App):
                     yield SelTable(id="tracks")
             with TabPane("2 Analyzer", id="analyzer"):
                 yield Static(id="ainfo")
-                yield SelTable(id="atable")
+                with Horizontal(id="amain"):
+                    yield SelTable(id="aplaylists", show_header=False)
+                    yield SelTable(id="atable")
             with TabPane("3 USB Manager", id="usb"):
                 with Horizontal(id="usbbar"):
                     yield Input(placeholder="› drive or folder path   (enter = open)", id="usbpath")
                 with Horizontal(id="usbmain"):
                     with Vertical(id="usbleft"):
                         yield SelTable(id="drives", show_header=False)
-                        yield SelTable(id="usblists", show_header=False)
+                        yield Tree("playlists", id="usblists")
                     yield SelTable(id="usbsongs")
         with Horizontal(id="bottom"):
             yield ProgressBar(id="bar", show_eta=False)
@@ -271,7 +168,9 @@ class DjackedApp(App):
     def on_mount(self):
         self.query_one("#playlists", SelTable).add_column("playlist", key="name")
         self.query_one("#drives", SelTable).add_column("drive", key="name")
-        self.query_one("#usblists", SelTable).add_column("playlist", key="name")
+        self.query_one("#aplaylists", SelTable).add_column("playlist", key="name")
+        self.query_one("#aplaylists").border_title = "playlists"
+        self.query_one("#usblists", Tree).show_root = False
         self.setup_columns(multi=False)
         self.query_one("#deck").border_title = "deck"
         self.query_one("#ainfo").border_title = "track"
@@ -296,23 +195,6 @@ class DjackedApp(App):
             label = f"{label} {'▼' if s[1] else '▲'}"
         table.add_column(label, key=key, width=width)
 
-    def setup_columns(self, multi):
-        """Collection columns; ✔ = on disk; a 'playlist' column appears when several playlists are loaded."""
-        table = self.query_one("#tracks", SelTable)
-        table.clear(columns=True)
-        title_w, artist_w = self.text_widths(70 + (18 if multi else 0), panes=34)
-        self.col(table, "#", "n")
-        self.col(table, "✔", "st", 4)
-        self.col(table, "title", "title", title_w)
-        self.col(table, "artist", "artist", artist_w)
-        if multi:
-            self.col(table, "playlist", "pl", 16)
-        for col in ("bpm", "key", "cam", "time"):
-            self.col(table, col, col)
-        for _, abbr in FEATURES:
-            self.col(table, abbr, abbr)
-        table.border_title = "collection"
-
     # --- small helpers ---
     def say(self, text):
         """Status line (also logged with --log)."""
@@ -323,13 +205,6 @@ class DjackedApp(App):
         """Textual toast, also logged with --log."""
         log.log(logging.WARNING if kw.get("severity") in ("warning", "error") else logging.INFO, "notify: %s", message)
         return super().notify(message, *args, **kw)
-
-    def idle_message(self):
-        """What to do next, for the status line when nothing is running."""
-        if not self.tracks:
-            return ("pick a playlist in the browser (enter) or paste a link (/)" if self.login
-                    else "paste a public playlist link (/), or press l to log in for your own playlists")
-        return "space select · d downloads the selection (or asks before downloading everything)"
 
     def busy(self, on):
         """Progress bar only while a download/analysis runs."""
@@ -347,12 +222,13 @@ class DjackedApp(App):
             state = "  ▸ analysing"
         if tab == "usb":
             sel = self.query_one("#usbsongs", SelTable).selection_info()
-            info = (f" · usb · {short(self.usb_root)} · {len(self.usb_lists) - 1} playlists · {len(self.usb_lists[0][1])} songs"
+            info = (f" · usb · {short(self.usb_root)} · {self.usb_nlists} playlists · {len(self.usb_lists[0][1])} songs"
                     if self.usb_root and self.usb_lists else " · usb · pick a drive or type a folder (/)") + (f" · {sel}" if sel else "")
         elif tab == "analyzer":
             done = sum(1 for *_, a in self.installed if a)
             sel = self.query_one("#atable", SelTable).selection_info()
-            info = f" · analyzer · {len(self.installed)} installed · {done} analysed" + (f" · {sel}" if sel else "")
+            info = (f" · analyzer{'' if self.afilter is None else ' · ' + (self.afilter or '(top folder)')} · {len(self.installed)} installed"
+                    f" · {done} analysed") + (f" · {sel}" if sel else "")
         else:
             info = ""
             if self.tracks:
@@ -373,59 +249,7 @@ class DjackedApp(App):
             n = len(event.table.selected)
             event.table.border_title = f"browser · {n} sel · ⏎ load" if n else f"browser · {len(self.library)}"
 
-    def render_format(self, announce=False):
-        """Format button (click = menu with tips); announce = show the format's tip in the status line."""
-        label, tip = FORMATS[self.fmt]
-        self.query_one("#fmt", Static).update(f"format [b]{label}[/] ▾  [{DIM}]×{self.jobs} parallel[/]")
-        if announce:
-            self.say(f"{label}: {tip}")
-
-    def current(self):
-        """The track under the collection cursor, or None."""
-        table = self.query_one("#tracks", SelTable)
-        return self.tracks[table.cursor_row] if self.tracks and table.row_count else None
-
     # --- account / browser ---
-    def refresh_login(self):
-        """Rebuild the browser after a login/logout (guest: a hint instead of playlists)."""
-        box = self.query_one("#playlists", SelTable)
-        box.clear()
-        box.reset()
-        self.library = []
-        self.head()
-        if self.login:
-            box.border_title = "browser · loading"
-            self.load_library()
-        else:
-            box.add_row(Text("press l to log in", DIM))
-            box.add_row(Text("and browse your playlists", DIM))
-            box.border_title = "browser"
-            self.say("guest: public playlists only")
-
-    @work(thread=True, exclusive=True, group="library")
-    def load_library(self):
-        """Fill the browser with the user's playlists: cached copy first, then Spotify."""
-        box = self.query_one("#playlists", SelTable)
-
-        def fill(rows):
-            self.library = rows
-            box.clear()
-            for name, uri in rows:
-                box.add_row(name, key=uri)
-            box.border_title = f"browser · {len(rows)}"
-        if cached := cache_get("library"):  # shown at once, then refreshed from Spotify
-            self.call_from_thread(fill, cached)
-        try:
-            rows = [[name, uri] for name, uri in my_playlists(self.login)]
-            cache_put("library", rows)
-            if rows != cached:
-                self.call_from_thread(fill, rows)
-        except Exception as e:
-            log.exception("library load failed")
-            self.call_from_thread(setattr, box, "border_title", "browser · failed")
-            hint = " · your spotify login may have expired: press l to log in again" if "json" in str(e).lower() else ""
-            self.call_from_thread(self.say, f"could not read your library: {e}{hint}")
-
     def action_login(self):
         self.push_screen(LoginScreen(), self.login_done)
 
@@ -484,22 +308,6 @@ class DjackedApp(App):
             else:
                 self.say(f"not a folder: {event.value.strip()}")
 
-    def action_focus_source(self):
-        self.query_one("#source", Input).focus()
-
-    def action_jobs(self, step):
-        if self.ctl:
-            self.notify("change parallel downloads before starting (or after D)", severity="warning")
-            return
-        self.jobs = max(1, min(8, self.jobs + step))
-        self.render_format()
-        self.say(f"{self.jobs} parallel downloads" + (" (more may get you rate-limited by YouTube)" if self.jobs > 4 else ""))
-
-    def action_cycle_format(self, step):
-        names = list(FORMATS)
-        self.fmt = names[(names.index(self.fmt) + step) % len(names)]
-        self.render_format(announce=True)
-
     def on_click(self, event):
         if event.widget is not None and event.widget.id == "fmt":
             r = event.widget.region
@@ -511,85 +319,6 @@ class DjackedApp(App):
             self.push_screen(FormatMenu(self.fmt, r.right, r.bottom), picked)
 
     # --- load playlists + features ---
-    def load_sources(self, sources):
-        """Load one or more playlists into the collection (ignored while a load or download runs)."""
-        if self.loading:
-            return
-        if self.ctl:
-            self.notify("stop the download first (D)", severity="warning")
-            return
-        self.loading = True
-        self.fetch_gen += 1
-        self.fetch(sources, self.fetch_gen)
-
-    def show_loaded(self, results):
-        """results = [[playlist name, tracks], ...] for one or more loaded playlists."""
-        names = [name for name, _ in results]
-        self.show(names[0] if len(names) == 1 else f"{len(names)} playlists",
-                  [t for _, part in results for t in part], len(names) > 1)
-
-    @work(thread=True)
-    def fetch(self, sources, gen):
-        """Worker: show the cached playlists at once, then re-read Spotify and redraw only if they changed."""
-        keys = [f"playlist-{safe(playlist_id(src))}" for src in sources]
-        cached = [cache_get(k) for k in keys]
-        if all(cached):  # show the cached copy at once; Spotify is checked in the background
-            self.call_from_thread(self.show_loaded, cached)
-            self.loading = False  # usable now (a newer load wins: see gen)
-        try:
-            fresh = []
-            for i, src in enumerate(sources, 1):
-                self.call_from_thread(self.say, f"{'checking' if all(cached) else 'reading'} playlist {i}/{len(sources)} on spotify…")
-                fresh.append(list(load(src, self.login)))
-            self.call_from_thread(self.say, "fetching dj audio features…")
-            add_features([t for _, part in fresh for t in part])
-            fresh = json.loads(json.dumps(fresh))  # same shape as the cached copy, so == compares content
-            for k, res in zip(keys, fresh):
-                cache_put(k, res)
-            if gen != self.fetch_gen:
-                pass  # another playlist was loaded meanwhile
-            elif fresh == cached:
-                self.call_from_thread(self.say, "up to date with spotify")
-            elif all(cached) and (self.ctl or self.exporting):
-                self.call_from_thread(self.say, "playlist changed on spotify · reload it after the current job")
-            else:
-                self.call_from_thread(self.show_loaded, fresh)
-                if all(cached):
-                    self.call_from_thread(self.say, "updated from spotify")
-        except Exception as e:
-            log.exception("playlist load failed: %s", sources)
-            self.call_from_thread(self.say, f"error: {e}" + (" · showing the cached copy" if all(cached) else ""))
-        if gen == self.fetch_gen:
-            self.loading = False
-
-    def show(self, title, tracks, multi):
-        """Fill the collection table; ✔ marks tracks already on disk."""
-        self.title_, self.order, self.multi = title, tracks, multi
-        # kept beside the tracks, not in them: they're also the cached copy
-        self.on_disk = {id(t) for t in tracks if track_file(self.out, t)}
-        self.fill_tracks()
-        self.head()
-        self.say(self.idle_message())
-        self.query_one("#tracks", SelTable).focus()
-
-    def fill_tracks(self, keep=(), cursor=None):
-        """(Re)build the collection rows in the current sort; keep = tracks to leave selected, cursor = track to land on."""
-        s = self.sort["tracks"]
-        pos = {id(t): i for i, t in enumerate(self.order)}
-        self.tracks = (sort_rows(self.order, *s, lambda t: (t, None, {"n": pos[id(t)], "st": int(id(t) in self.on_disk)}))
-                       if s else list(self.order))
-        self.setup_columns(self.multi)
-        table = self.query_one("#tracks", SelTable)
-        table.reset()
-        for i, t in enumerate(self.tracks):
-            f = t["features"]
-            cells = [str(pos[id(t)] + 1), STATUS["ok"] if id(t) in self.on_disk else "", t["name"], ", ".join(t["artists"])]
-            table.add_row(*cells, *([t["playlist"]] if self.multi else []), str(round(t["bpm"])) if t["bpm"] else "-",
-                          t["key"] or "-", cam_cell(t), mmss(t["duration"]), *(pct(f.get(k)) for k, _ in FEATURES), key=str(i))
-        table.border_title = f"collection · {self.title_} · ✔ {len(self.on_disk)}/{len(self.tracks)} on disk"
-        self.restore(table, [i for i, t in enumerate(self.tracks) if id(t) in keep],
-                     next((i for i, t in enumerate(self.tracks) if t is cursor), None))
-
     def restore(self, table, rows, cursor):
         """Selection + cursor after a rebuild."""
         if rows:
@@ -610,15 +339,6 @@ class DjackedApp(App):
         table.selected = table.base = set(rows)
         table.changed()
         self.say(f"selected {len(rows)} {what}" + (" · esc clears" if rows else ""))
-
-    def action_select_new(self):
-        """n (Downloader): every track not on disk yet."""
-        self.select_rows("tracks", [i for i, t in enumerate(self.tracks) if id(t) not in self.on_disk], "tracks not on disk")
-
-    def action_select_unanalysed(self):
-        """n (Analyzer): every song not analysed (or analysed by an older version)."""
-        self.select_rows("atable", [i for i, (_, _, a) in enumerate(self.installed) if (a or {}).get("version") != VERSION],
-                         "songs not analysed")
 
     def action_select_harmonic(self):
         """c: tracks that mix harmonically with the one under the cursor (Camelot: same number, or ±1 same letter)."""
@@ -687,324 +407,21 @@ class DjackedApp(App):
                  if sort else "in # order")
 
     # --- USB Manager: drives / any folder → playlists (folders, M3U) → songs ---
-    def refresh_drives(self):
-        """List mounted external drives, plus the download folder (to look at your own library the same way)."""
-        table = self.query_one("#drives", SelTable)
-        found = drives()
-        self.drive_rows = [p for _, p, _ in found] + [Path(self.out)]
-        table.clear()
-        table.reset()
-        for label, _, usage in found:
-            table.add_row(Text.assemble((label, "bold"), "  ", (usage, DIM)))
-        table.add_row(Text.assemble(("⌂ ", DIM), short(self.out), ("  download folder", DIM)))
-        table.border_title = f"drives · {len(found)}" if found else "drives · none plugged in"
-        if not self.usb_root:
-            self.say(("enter opens a drive · / types any folder (a mounted SD card, another disk…)" if found else
-                      "no external drive found: plug one in and press r, or type a folder with /"))
-
-    def action_usb_rescan(self):
-        self.refresh_drives()
-        if self.usb_root:
-            self.open_usb(self.usb_root)
-
-    def action_usb_default(self):
-        """The drive under the cursor (drives list focused) or the open folder becomes the download + export folder."""
-        drives_ = self.query_one("#drives", SelTable)
-        target = self.usb_root
-        if (self.focused is drives_ or not target) and 0 <= drives_.cursor_row < len(self.drive_rows):
-            target = self.drive_rows[drives_.cursor_row]
-        if not target:
-            return
-        cfg = settings()
-        old_out, old_export = self.out, cfg.get("export") or self.out
-        body = (f"downloads      {escape(short(old_out))} → [b]{escape(short(target))}[/]\n"
-                f"rekordbox.xml  {escape(short(old_export))} → [b]{escape(short(target))}[/]")
-        self.push_screen(ConfirmScreen("use as default folder", body), lambda yes: yes and self.apply_settings(
-            cfg | {"format": self.fmt, "out": str(target), "export": str(target)},
-            f"downloads and rekordbox.xml now go to {short(target)} (change it in settings, =)"))
-
-    def action_focus_usbpath(self):
-        self.query_one("#usbpath", Input).focus()
-
-    @work(thread=True, exclusive=True, group="usbscan")
-    def open_usb(self, root):
-        """Worker: find the playlists on a drive/folder, then show 'all songs'."""
-        self.usb_gen += 1
-        self.call_from_thread(self.say, f"scanning {short(root)}…")
-        try:
-            lists, rekordbox = scan(root)
-        except OSError as e:
-            self.call_from_thread(self.say, f"can't read {short(root)}: {e}")
-            return
-
-        def show():
-            self.usb_root, self.usb_lists = Path(root), lists
-            box = self.query_one("#usblists", SelTable)
-            box.clear()
-            box.reset()
-            for name, songs in lists:
-                box.add_row(Text.assemble(name, (f"  {len(songs)}", DIM)))
-            box.border_title = f"playlists · {short(root)}"
-            self.head()
-            self.say(f"{len(lists) - 1} playlists, {len(lists[0][1])} songs"
-                     + (" · rekordbox export found: its own playlists (export.pdb) aren't read, its folders are" if rekordbox else "")
-                     + " · ↑↓ in the playlists shows their songs")
-            box.move_cursor(row=0)
-            self.show_usb_list(0)
-            box.focus()
-        self.call_from_thread(show)
-
-    @work(thread=True, exclusive=True, group="usbsongs")
-    def show_usb_list(self, index):
-        """Worker: read the tags of one playlist's songs (cached per file) and show them."""
-        self.usb_gen += 1
-        gen, songs = self.usb_gen, self.usb_lists[index][1]
-        todo = [s for s in songs if str(s) not in self.usb_meta]
-        for i, s in enumerate(todo, 1):
-            if gen != self.usb_gen:  # another playlist was picked meanwhile
-                return
-            self.usb_meta[str(s)] = song_info(s)
-            if i % 50 == 0:
-                self.call_from_thread(self.say, f"reading tags {i}/{len(todo)}…")
-
-        def show():
-            if gen == self.usb_gen:
-                self.usb_order = [self.usb_meta[str(s)] for s in songs]
-                self.fill_usb_songs()
-                self.query_one("#usbsongs", SelTable).border_title = f"songs · {self.usb_lists[index][0]} · {len(songs)}"
-                self.head()
-        self.call_from_thread(show)
-
-    def fill_usb_songs(self, keep=(), cursor=None):
-        """(Re)build the songs table in the current sort; keep/cursor = song dicts (by identity)."""
-        table = self.query_one("#usbsongs", SelTable)
-        s = self.sort["usbsongs"]
-        pos = {id(t): i for i, t in enumerate(self.usb_order)}
-        self.usb_songs = (sort_rows(self.usb_order, *s, lambda t: (t, None, {"n": pos[id(t)], "fmt": t["fmt"], "cues": int(t["cues"])}))
-                          if s else list(self.usb_order))
-        table.clear(columns=True)
-        table.reset()
-        title_w, artist_w = self.text_widths(70, panes=38)
-        for label, key, w in (("#", "n", None), ("title", "title", title_w), ("artist", "artist", artist_w), ("folder", "pl", 16),
-                              ("bpm", "bpm", None), ("key", "key", None), ("cam", "cam", None), ("time", "time", None),
-                              ("fmt", "fmt", None), ("cues", "cues", None)):
-            self.col(table, label, key, w)
-        for i, t in enumerate(self.usb_songs):
-            table.add_row(str(pos[id(t)] + 1), t["name"], ", ".join(t["artists"]), t.get("playlist", ""),
-                          f"{t['bpm']:.0f}" if t["bpm"] else "-", t["key"] or "-", cam_cell(t),
-                          mmss(t["duration"]) if t["duration"] else "-", t["fmt"], STATUS["ok"] if t["cues"] else "-", key=str(i))
-        self.restore(table, [i for i, t in enumerate(self.usb_songs) if id(t) in keep],
-                     next((i for i, t in enumerate(self.usb_songs) if t is cursor), None))
-
     # --- deck (dj info + cover) ---
+    def on_tree_node_highlighted(self, event):
+        if event.control.id == "usblists" and event.node.data is not None:
+            self.show_usb_list(event.node.data)
+
     def on_data_table_row_highlighted(self, event):
-        if event.data_table.id == "usblists" and 0 <= event.cursor_row < len(self.usb_lists):
-            self.show_usb_list(event.cursor_row)
+        if event.data_table.id == "aplaylists":
+            self.pick_afilter(event.cursor_row)
             return
         if event.data_table.id == "tracks" and self.tracks and event.row_key is not None:
             self.render_deck(self.tracks[event.cursor_row])
         elif event.data_table.id == "atable" and self.installed and event.row_key is not None:
             self.render_ainfo(event.cursor_row)
 
-    def render_deck(self, t):
-        """Deck panel: title, BPM/key/Camelot, DJ feature meters, cover."""
-        info = self.query_one("#deckinfo", Static)
-        if t is None:
-            info.update(f"\n[{DIM}]no playlist loaded · pick one in the browser (enter) or paste a link (/)[/]")
-            return
-        f = t["features"]
-        cam = f"[{t['camelot_color']}]{t['camelot']}[/]" if t["camelot_color"] else (t["camelot"] or "-")
-        album = " · ".join(x for x in (escape(t["album"]), t["date"][:4]) if x)
-        lines = [
-            f"[b #ffffff]{escape(t['name'])}[/]  [#9e9e9e]{escape(', '.join(t['artists']))}[/]",
-            f"[{DIM}]{album or '-'}{' · ✔ on disk' if id(t) in self.on_disk else ''}[/]",
-            f"[{DIM}]BPM[/] [b]{round(t['bpm']) if t['bpm'] else '-'}[/]   [{DIM}]KEY[/] [b]{t['key'] or '-'}[/]   "
-            f"[{DIM}]CAMELOT[/] [b]{cam}[/]{f' [{DIM}]est.[/]' if t.get('key_estimated') else ''}   [{DIM}]TIME[/] [b]{mmss(t['duration'])}[/]",
-        ]
-        if any(f.get(k) is not None for k, _ in FEATURES):
-            for (k1, _), (k2, _) in zip(FEATURES[:3], FEATURES[3:]):
-                lines.append(f"{meter(k1, f.get(k1))}     {meter(k2, f.get(k2))}")
-        else:  # a block of empty meters said nothing; one line says why
-            lines.append(f"[{DIM}]no energy/danceability data for this track (ReccoBeats doesn't know it)[/]")
-        info.update("\n".join(lines))
-        if not GRAPHICS:
-            return
-        if t["cover"] in self.covers:
-            self.query_one("#cover", CoverImage).image = self.covers[t["cover"]]
-        elif t["cover"]:
-            self.fetch_cover(t["cover"])
-
-    @work(thread=True, exclusive=True, group="cover")
-    def fetch_cover(self, url):
-        """Worker: download a cover once (kept in memory) and show it if that track is still selected."""
-        try:
-            img = PILImage.open(io.BytesIO(requests.get(url, timeout=15).content))
-            img.load()
-        except Exception:
-            return
-        self.covers[url] = img
-
-        def apply():
-            if (cur := self.current()) and cur["cover"] == url:
-                self.query_one("#cover", CoverImage).image = img
-        self.call_from_thread(apply)
-
     # --- analyzer tab: installed songs, analyse (grid + hot cues per section), export (rekordbox + DJUCED xml) ---
-    def refresh_analyzer(self):
-        """Re-scan the output folder and rebuild the Analyzer table."""
-        if self.exporting:  # rows are being updated by the running analysis
-            return
-        table = self.query_one("#atable", SelTable)
-        self.ainstalled = installed(self.out)  # folder order; self.installed is the sorted view
-        self.fill_analyzer()
-        table.border_title = f"installed songs in {short(self.out)} · x exports to {short(xml_path(self.out))}"
-        todo = sum(1 for *_, a in self.installed if (a or {}).get("version") != VERSION)  # new, or from an older djacked
-        self.say((f"{todo} not analysed yet · A analyses them (selected, or all)" if todo else "everything is analysed · x exports · A re-analyses")
-                 if self.installed else "nothing downloaded yet · download in the 1 Downloader tab")
-        self.render_ainfo(table.cursor_row if self.installed else None)
-
-    def fill_analyzer(self, keep=(), cursor=None):
-        """(Re)build the Analyzer rows in the current sort; keep/cursor = file keys to keep selected / land on."""
-        table = self.query_one("#atable", SelTable)
-        s = self.sort["atable"]
-        pos = {row[0]: i for i, row in enumerate(self.ainstalled)}
-        self.installed = (sort_rows(self.ainstalled, *s, lambda row: (*row[1:], {"#": pos[row[0]], "fmt": Path(row[0]).suffix}))
-                          if s else list(self.ainstalled))
-        table.clear(columns=True)  # rebuilt on every visit (reset() only clears the selection)
-        table.reset()
-        title_w, artist_w = self.text_widths(95)
-        # same DJ columns as the Downloader's collection (features only for files downloaded with their Spotify data)
-        for label, key, w in (("#", "#", None), ("title", "title", title_w), ("artist", "artist", artist_w),
-                              ("playlist", "playlist", 16), ("bpm", "bpm", None), ("key", "key", None), ("cam", "cam", None),
-                              ("time", "time", None), *((short, short, None) for _, short in FEATURES),
-                              ("fmt", "fmt", None), ("hot cues", "cues", 10)):
-            self.col(table, label, key, w)
-        for i, (key, t, a) in enumerate(self.installed):
-            bpm = (a or {}).get("bpm") or t["bpm"]
-            table.add_row(str(pos[key] + 1), t["name"], ", ".join(t["artists"]), t.get("playlist", ""),
-                          f"{bpm:.0f}" if bpm else "-", best_key(t, a) or "-", cam_cell(t, a),
-                          mmss(t["duration"]) if t["duration"] else "-", *(feat_cell(t, a, k) for k, _ in FEATURES),
-                          Path(key).suffix[1:], cue_tags(a), key=str(i))
-        self.restore(table, [i for i, row in enumerate(self.installed) if row[0] in keep],
-                     next((i for i, row in enumerate(self.installed) if row[0] == cursor), None))
-
-    def render_ainfo(self, row):
-        """Analyzer panel for one row: grid and hot cues."""
-        info = self.query_one("#ainfo", Static)
-        if row is None or not 0 <= row < len(self.installed):
-            info.update(f"\n[{DIM}]no downloads yet in {escape(str(Path(self.out).resolve()))}: use the downloader tab (1)[/]")
-            return
-        key, t, a = self.installed[row]
-        if a:
-            grid = (f"[b]{a['bpm']:.1f}[/] BPM · " + ("constant grid" if len(a["tempo"]) == 1 else f"{len(a['tempo'])} tempo markers")
-                    if a["bpm"] else "no beat found")
-        else:
-            grid = f"[{DIM}]not analysed · A analyse[/]"
-        legend = "  ".join(f"[b {SECTION_COLORS[lab]}]{tag}[/] [{DIM}]{lab.lower()}[/]" for lab, tag in SECTION_TAGS.items())
-        info.update(f"[b #ffffff]{escape(t['name'])}[/]  [#9e9e9e]{escape(', '.join(t['artists']))}[/]  [{DIM}]{escape(key)}[/]\n"
-                    f"[{DIM}]GRID[/] {grid}   [{DIM}]KEY[/] [b]{best_key(t, a) or '-'}[/]\n\n"
-                    f"[{DIM}]CUES[/] " + (cues_text(a) if a else f"[{DIM}]-[/]") + "\n"
-                    f"[{DIM}]hot cue letters:[/] {legend}")
-
-    def action_analyse(self, xml=False):
-        """A: analyse what's missing; if nothing is missing, re-analyse them all. x (xml=True) never re-analyses."""
-        if self.installed and not self.exporting:
-            selected = sorted(self.query_one("#atable", SelTable).selected)
-            rows = selected or list(range(len(self.installed)))
-            scope = f"{len(rows)} selected" if selected else f"all {len(rows)} songs"
-            force = not xml and all((self.installed[r][2] or {}).get("version") == VERSION for r in rows)
-            self.exporting = True
-            self.busy(True)
-            self.head()
-            self.analyse_rows(rows, xml, force, scope)
-
-    def action_export(self):
-        self.action_analyse(xml=True)
-
-    @work(thread=True)
-    def analyse_rows(self, rows, xml, force=False, scope=""):
-        """Worker: analyse the given Analyzer rows, update their cells, optionally write rekordbox.xml."""
-        bar, table = self.query_one("#bar", ProgressBar), self.query_one("#atable", SelTable)
-
-        def progress(done, total, label, err):
-            self.call_from_thread(bar.update, total=total, progress=done)
-            self.call_from_thread(self.say, f"analysing {done}/{total} ({scope}) · {'✘ ' + err if err else '✔'} {label}")
-        self.call_from_thread(self.say, f"{'exporting' if xml else 'analysing'} {scope}: beat grids & cues…")
-        try:
-            entries = [self.installed[r][:2] for r in rows]
-            lib, failed = analyse_files(entries, self.out, progress, force)
-            for r in rows:
-                key, t, _ = self.installed[r]
-                self.installed[r] = (key, t, (lib.get(key) or {}).get("analysis"))
-                self.ainstalled = [self.installed[r] if row[0] == key else row for row in self.ainstalled]  # keep both views in step
-                self.call_from_thread(table.update_cell, str(r), "cues", cue_tags(self.installed[r][2]))
-                if bpm := (self.installed[r][2] or {}).get("bpm"):
-                    self.call_from_thread(table.update_cell, str(r), "bpm", f"{bpm:.0f}")
-                self.call_from_thread(table.update_cell, str(r), "key", best_key(t, self.installed[r][2]) or "-")
-                self.call_from_thread(table.update_cell, str(r), "cam", cam_cell(t, self.installed[r][2]))
-                for name, col in FEATURES:
-                    self.call_from_thread(table.update_cell, str(r), col, feat_cell(t, self.installed[r][2], name))
-            msg = f"analysed {len(entries) - len(failed)}/{len(entries)} ({scope})"
-            if xml:
-                path = xml_path(self.out)
-                path.parent.mkdir(parents=True, exist_ok=True)
-                write_rekordbox(lib, Path(self.out), path)
-                msg = f"exported {scope} ({len(lib)} tracks in the file) → {short(path)} (import it in rekordbox / DJUCED)"
-            self.call_from_thread(self.say, msg + (f" · {len(failed)} failed (see --log)" if failed else ""))
-            self.call_from_thread(self.render_ainfo, table.cursor_row)
-        except Exception as e:
-            log.exception("analyse/export failed")
-            self.call_from_thread(self.say, f"analyse error: {e}")
-        self.exporting = False
-        self.call_from_thread(self.busy, False)
-        self.call_from_thread(self.head)
-
-    def action_dedupe(self):
-        """X: songs on disk in several formats → ask which format to keep, delete the others."""
-        if self.exporting:
-            self.say("removing duplicates waits until the running job is finished")
-            return
-        groups = duplicates([key for key, *_ in self.ainstalled])
-        if not groups:
-            self.say("no duplicates: every song is on disk in one format only")
-            return
-
-        keys = [key for key, *_ in self.ainstalled]
-
-        def delete(fmt):
-            gone = remove_duplicates(self.out, keys, fmt)
-            self.refresh_analyzer()
-            self.say(f"kept .{fmt} · deleted {len(gone)} duplicate files")
-
-        def picked(fmt):
-            if fmt:
-                n = sum(len(ks) - 1 for ks in groups.values() if any(k.endswith("." + fmt) for k in ks))
-                self.push_screen(ConfirmScreen("delete files", f"[b #ff5f5f]Delete {plural(n, 'file')} from disk?[/]\n"
-                                               f"Every song that has a .{fmt} file keeps only that one. This can't be undone."),
-                                 lambda yes: delete(fmt) if yes else self.say("nothing deleted"))
-        self.push_screen(DupesScreen(groups), picked)
-
-    def action_repick(self):
-        """Wrong upload? Show every candidate for the track under the cursor and replace the file with the pick."""
-        table = self.query_one("#atable", SelTable)
-        if self.installed and not self.exporting and table.row_count:
-            self.exporting = True  # one job at a time in the Analyzer
-            self.repick_row(table.cursor_row)
-
-    @work(thread=True)
-    def repick_row(self, row):
-        """Worker: search again, let the user choose, swap the file."""
-        key, t, _ = self.installed[row]
-        self.call_from_thread(self.say, f"searching uploads for {track_label(t)}…")
-        try:
-            ok = repick(self.out, Path(self.out) / key, t, lambda cands: self.ask_source(t, cands, Control()))
-            self.call_from_thread(self.say, f"replaced {track_label(t)} · A analyses it again" if ok else "kept the old file")
-        except Exception as e:
-            log.exception("re-pick failed: %s", key)
-            self.call_from_thread(self.say, f"re-pick failed: {e}")
-        self.exporting = False
-        self.call_from_thread(self.refresh_analyzer)
-
     def ask_source(self, t, cands, ctl):
         """Called from a download worker: show the chooser and wait for the answer (or a stop)."""
         answer, done = {}, threading.Event()
@@ -1023,83 +440,6 @@ class DjackedApp(App):
         return answer["pick"]
 
     # --- download / pause / stop ---
-    def action_download(self):
-        if self.ctl:
-            self.ctl.toggle_pause()
-            self.say("paused · d resume · D stop" if self.ctl.paused else "resumed")
-            self.head()
-        elif self.tracks and not self.loading:
-            selected = sorted(self.query_one("#tracks", SelTable).selected)
-            if selected:
-                self.say(f"downloading the {len(selected)} selected tracks…")
-                self.start_download(selected)
-                return
-            new = sum(1 for t in self.tracks if id(t) not in self.on_disk)
-            if not new:
-                self.say("every track of this playlist is already on disk")
-                return
-            # nothing selected = the whole playlist: one keypress could start hundreds of downloads, so ask
-            body = (f"Download [b]{new}[/] new tracks of [b]{escape(self.title_)}[/] as {FORMATS[self.fmt][0]}?\n"
-                    f"[{DIM}]{len(self.tracks) - new} already on disk are skipped · to pick tracks instead: "
-                    f"esc, then space to select[/]")
-            self.push_screen(ConfirmScreen("download playlist", body),
-                             lambda yes: (self.say(f"downloading the whole playlist ({new} new tracks)…"),
-                                          self.start_download(list(range(len(self.tracks))))) if yes else None)
-
-    def start_download(self, rows):
-        self.ctl = Control()
-        self.busy(True)
-        self.head()
-        self.grab(rows, self.fmt, self.ctl)
-
-    def action_stop(self):
-        if self.ctl:
-            self.ctl.stop()
-            self.say("stopping…")
-
-    @work(thread=True)
-    def grab(self, rows, fmt, ctl):
-        """Worker: download the given collection rows and keep their status cells up to date."""
-        table, bar = self.query_one("#tracks", SelTable), self.query_one("#bar", ProgressBar)
-        todo = [self.tracks[r] for r in rows]
-        self.call_from_thread(bar.update, total=len(todo), progress=0)
-        failed, done, active = 0, 0, set()
-        try:
-            choose = lambda t, cands: self.ask_source(t, cands, ctl)  # noqa: E731
-            for pos, label, status in download(todo, Path(self.out), fmt, ctl, jobs=self.jobs, choose=choose):
-                key = str(rows[pos - 1])
-                if status == "start" or status.endswith("%"):
-                    active.add(key)
-                    cell = Text(status.rjust(4), "yellow") if status.endswith("%") else STATUS["start"]
-                    self.call_from_thread(table.update_cell, key, "st", cell)
-                    if status == "start":
-                        self.call_from_thread(self.say, f"{done}/{len(todo)} · {len(active)} downloading · ▸ {label}")
-                    continue
-                active.discard(key)
-                mark = STATUS.get(status, Text("✘", "red"))
-                self.call_from_thread(table.update_cell, key, "st", mark)
-                done += 1
-                failed += status.startswith("FAILED")
-                self.call_from_thread(bar.advance, 1)
-                self.call_from_thread(self.say, f"{done}/{len(todo)} · {len(active)} downloading · {mark.plain} {label}"
-                                      + (f" · {status[8:]}" if status.startswith("FAILED") else ""))
-            msg = (f"done · {done - failed}/{len(todo)} ok" + (f" · {failed} failed (✘ rows; see --log)" if failed else "")
-                   + f" · {FORMATS[fmt][0]} → {short(self.out)} · 2 Analyzer to analyse them")
-        except Stopped:
-            for key in active:
-                self.call_from_thread(table.update_cell, key, "st", STATUS["stop"])
-            msg = f"stopped · {done}/{len(todo)} done · unfinished tracks kept as .part (resume next time)"
-        except Exception as e:
-            log.exception("download run failed")
-            msg = f"error: {e}"
-        self.ctl = None
-        for r in rows:  # ✔ for what is now on disk (deck + header count)
-            if track_file(self.out, self.tracks[r]):
-                self.on_disk.add(id(self.tracks[r]))
-        self.call_from_thread(self.busy, False)
-        self.call_from_thread(self.say, msg)
-        self.call_from_thread(self.head)
-
     # --- clipboard ---
     def copy(self, text):
         """Copy text to every clipboard we can reach."""

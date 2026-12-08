@@ -94,7 +94,7 @@ def test_remove_duplicates(tmp_path):
 
 
 def test_sort_rows_table_columns():
-    from djacked.tui.app import sort_rows
+    from djacked.tui.sorting import sort_rows
     rows = [("b.mp3", {"name": "B", "artists": ["x"], "playlist": "Z"}, None),
             ("a.flac", {"name": "A", "artists": ["y"], "playlist": "Y"}, {"cues": [(0, "Intro")]})]
     ext = lambda r: (*r[1:], {"fmt": r[0].rsplit(".")[1]})
@@ -104,7 +104,7 @@ def test_sort_rows_table_columns():
 
 
 def test_camelot_match():
-    from djacked.tui.app import camelot_match
+    from djacked.tui.sorting import camelot_match
     assert camelot_match((8, "A"), (8, "A")) and camelot_match((8, "A"), (8, "B"))  # same / relative major
     assert camelot_match((8, "A"), (9, "A")) and camelot_match((12, "B"), (1, "B"))  # ±1, wraps around the wheel
     assert not camelot_match((8, "A"), (9, "B")) and not camelot_match((8, "A"), (10, "A"))
@@ -188,15 +188,27 @@ def test_serato_cues(tmp_path):
 
 
 def test_usb_scan(tmp_path):
-    from djacked.usb import camelot, scan
+    from djacked.usb import camelot, read_m3u, scan, tree, write_m3u
     assert [camelot(k) for k in ("Am", "C", "Ebm", "F# minor", "8a", "nope")] == ["8A", "8B", "2A", "11A", "8A", ""]
     (tmp_path / "House").mkdir()
     (tmp_path / "PIONEER").mkdir()
-    for f in ("House/A - x.mp3", "House/B - y.flac", "top.wav", "PIONEER/skip.mp3", "House/._A - x.mp3"):
+    (tmp_path / "Genres" / "Techno").mkdir(parents=True)
+    for f in ("House/A - x.mp3", "House/B - y.flac", "top.wav", "PIONEER/skip.mp3", "House/._A - x.mp3",
+              "Genres/Techno/C - z.mp3"):
         (tmp_path / f).write_bytes(b"")
     (tmp_path / "set.m3u8").write_text("#EXTM3U\nHouse/B - y.flac\nmissing.mp3\n")
     lists, rekordbox = scan(tmp_path)
-    got = {name: [p.relative_to(tmp_path).as_posix() for p in songs] for name, songs in lists}
-    assert got == {"★ all songs": ["House/A - x.mp3", "House/B - y.flac", "top.wav"], "▤ set": ["House/B - y.flac"],
-                   "(top folder)": ["top.wav"], "House": ["House/A - x.mp3", "House/B - y.flac"]}
+    got = {name: [p.relative_to(tmp_path).as_posix() for p in songs] for name, songs, _ in lists}
+    assert got == {"★ all songs": ["Genres/Techno/C - z.mp3", "House/A - x.mp3", "House/B - y.flac", "top.wav"],
+                   "▤ set": ["House/B - y.flac"], "(top folder)": ["top.wav"],
+                   "House": ["House/A - x.mp3", "House/B - y.flac"], "Genres/Techno": ["Genres/Techno/C - z.mp3"]}
     assert not rekordbox
+    top = tree(lists, tmp_path)
+    assert lists[top["index"]][0] == "(top folder)" and set(top["children"]) == {"House", "Genres", "▤ set"}
+    genres = top["children"]["Genres"]  # no music of its own: gets every song below it
+    assert lists[genres["index"]][0] == "Genres" and [p.name for p in lists[genres["index"]][1]] == ["C - z.mp3"]
+    assert set(genres["children"]) == {"Techno"}
+    songs = lists[top["children"]["House"]["index"]][1]
+    write_m3u(tmp_path / "new.m3u8", [(s, {"name": s.stem, "artists": ["a"], "duration": 61.4}) for s in songs])
+    assert read_m3u(tmp_path / "new.m3u8") == songs
+    assert "#EXTINF:61,a - A - x\nHouse/A - x.mp3" in (tmp_path / "new.m3u8").read_text()

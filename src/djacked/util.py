@@ -1,5 +1,6 @@
 """Small helpers: file names, time format, download pause/stop control, the JSON cache, cue display."""
 import json
+import os
 import re
 import threading
 
@@ -90,3 +91,14 @@ def cues_text(a):
     """Hot cues as Rich markup: 'A Intro 0:01  B Vocal 0:15 …' in section colours."""
     return "  ".join(f"[{SECTION_COLORS.get(lab, '#ffffff')}]{'ABCDEFGH'[n]} {lab} {mmss(t)}[/]"
                      for n, (t, lab) in enumerate(a["cues"])) if a and a["cues"] else "[dim]no beat found[/]"
+
+
+def short(path):
+    """A path as short as possible for titles: relative to the current folder, else with ~ for home."""
+    path = Path(path).expanduser().resolve()
+    for base, prefix in ((Path.cwd(), ""), (Path.home(), "~" + os.sep)):
+        try:
+            return prefix + str(path.relative_to(base)) if path != base else (prefix.rstrip(os.sep) or ".")
+        except ValueError:
+            continue
+    return str(path)

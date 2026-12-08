@@ -31,9 +31,9 @@ Test scripts run with `uv run python script.py` and need an `if __name__ == "__m
 TUI: patch names in `djacked.tui.app` and drive it with Textual's pilot:
 
 ```python
-import asyncio, djacked.tui.app as tapp
-tapp.load = lambda src, login=None: ("PL", [track_dict])
-tapp.add_features = lambda tracks: None
+import asyncio, djacked.tui.app as tapp, djacked.tui.downloader as tdl
+tdl.load = lambda src, login=None: ("PL", [track_dict])  # patch names where they're used
+tdl.add_features = lambda tracks: None
 async def runner(app):
     async with app.run_test(size=(170, 40)) as pilot:
         await pilot.press("2")                  # Analyzer tab

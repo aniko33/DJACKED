@@ -1,9 +1,12 @@
-"""SelTable: a DataTable with file-manager style multi-selection (used for every list in the TUI)."""
+"""SelTable: a DataTable with file-manager style multi-selection (used for every list in the TUI); cover image support."""
 from rich.segment import Segment
 from rich.style import Style
 from textual.binding import Binding
 from textual.message import Message
 from textual.widgets import DataTable
+from textual_image.renderable import Image as AutoRenderable
+from textual_image.renderable.sixel import Image as SixelRenderable
+from textual_image.renderable.tgp import Image as TGPRenderable
 
 from .theme import CURSOR_SELECTED, SELECTED
 
@@ -182,3 +185,7 @@ class SelTable(DataTable):
             self.select_range(row)
         elif event.ctrl:
             self.toggle(row)
+
+
+# Cover art only where the terminal has a real image protocol (Kitty/Sixel); no block-art fallback.
+GRAPHICS = AutoRenderable in (TGPRenderable, SixelRenderable)

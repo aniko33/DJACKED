@@ -1,6 +1,6 @@
 # DJACKED: UI/UX design
 
-How the terminal interface (`djacked --tui`) is organised, why it looks the way it does, and which design flaws were found and fixed. The code is in `src/djacked/tui/` (`app.py` layout and behaviour, `screens.py` pop-ups, `widgets.py` the selectable table, `theme.py` colours and cell renderers).
+How the terminal interface (`djacked --tui`) is organised, why it looks the way it does, and which design flaws were found and fixed. The code is in `src/djacked/tui/` (`app.py` layout, bindings and shared behaviour; `downloader.py`, `analyzer.py`, `usb_tab.py` one mixin per tab; `screens.py` pop-ups; `widgets.py` the selectable table; `theme.py` colours and cell renderers; `css/*.tcss` the styles).
 
 Screenshots are in [docs/screenshots/](docs/screenshots/). They were taken with Textual's `run_test()` + `save_screenshot()` on the real cached playlists (downloads stubbed out), as described in `docs/development.md`.
 

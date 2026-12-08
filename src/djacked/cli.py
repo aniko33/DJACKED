@@ -8,10 +8,11 @@ from pathlib import Path
 
 from rich.markup import escape
 
-from .config import CACHE, FORMATS
+from .config import CACHE, FORMATS, LIBRARY
 from .download import download
 from .features import add_features
 from .library import analyse_files, installed
+from .library import folder as folder_of
 from .login_page import start_login_server
 from .logs import log, setup_log
 from .rekordbox import write_rekordbox
@@ -112,29 +113,41 @@ def cli_analyze(folder, console, data, tags=True):
     """Analyse every song in a download folder (or one playlist folder in it): beat grid, key, hot cues
     (also written into the files as Serato markers unless tags=False), then write rekordbox.xml to the export folder.
     Messages go to console (stderr), the result table to data (stdout)."""
-    from rich.progress import BarColumn, MofNCompleteColumn, Progress, SpinnerColumn, TextColumn, TimeRemainingColumn
+    from rich.progress import (BarColumn, MofNCompleteColumn, Progress, SpinnerColumn, TaskProgressColumn, TextColumn,
+                               TimeElapsedColumn, TimeRemainingColumn)
     from rich.table import Table
     root = Path(folder).expanduser().resolve()
     if not root.is_dir():
         raise RuntimeError(f"Not a folder: {folder}")
-    entries = installed(root)
-    if not entries:  # a single playlist folder: its library is the download folder one level up
+    if not (root / LIBRARY).exists() and (root.parent / LIBRARY).exists():
+        # one playlist folder of a download folder: keep using the download folder's library (and its analyses)
         root, playlist = root.parent, root.name
-        entries = [e for e in installed(root) if e[0].split("/")[0] == playlist]
+        entries = [e for e in installed(root) if (folder_of(e[0]) + "/").startswith(playlist + "/")]
+    else:
+        entries = installed(root)
     if not entries:
-        raise RuntimeError(f"No songs in {folder} (expected <folder>/<playlist>/<song>, as djacked downloads them).")
+        raise RuntimeError(f"No songs in {folder}.")
     path = xml_path(root)
     console.print(f"{len(entries)} songs in [cyan]{escape(str(root))}[/] · rekordbox.xml → [cyan]{escape(str(path))}[/]\n"
                   + ("[dim]Hot cues are also written into the files' tags (Serato markers); --no-tags leaves the files alone.[/]"
                      if tags else "[dim]--no-tags: the audio files are not modified.[/]"))
-    with Progress(SpinnerColumn(), TextColumn("[bold blue]analysing beats & cues"), BarColumn(), MofNCompleteColumn(),
-                  TimeRemainingColumn(), console=console) as bar:
-        task = bar.add_task("", total=None)
+    with Progress(SpinnerColumn(), TextColumn("[bold blue]{task.description:<44.44}"), BarColumn(), MofNCompleteColumn(),
+                  TaskProgressColumn(), TextColumn("•"), TimeElapsedColumn(), TextColumn("•"), TimeRemainingColumn(),
+                  console=console) as bar:
+        task = bar.add_task("analysing beats & cues", total=None)
 
         def progress(done, total, label, err):
-            bar.update(task, completed=done, total=total)
+            bar.update(task, completed=done, total=total,
+                       description="nothing new to analyse" if not total else f"analysing {done}/{total} · {len(failed_)} failed"
+                       if failed_ else f"analysing {done}/{total}")
+            if label is None:
+                return
             if err:
-                console.print(f"[red]✘ analysis failed[/] {escape(label)} [dim]{escape(err)}[/]")
+                failed_.append(label)
+            width = len(str(total))
+            console.print(f"[dim]{done:>{width}}[/] " + (f"[red]✘ fail[/] {escape(label)} [dim]{escape(err)}[/]" if err
+                                                          else f"[green]✔ ok  [/] {escape(label)}"))
+        failed_ = []
         lib, failed = analyse_files([(k, t) for k, t, _ in entries], root, progress, tags=tags)
     table = Table("Track", "BPM", "Key", "Hot cues", header_style="bold", title="Analysis")
     for k, t, _ in entries:

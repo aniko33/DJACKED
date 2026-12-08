@@ -37,7 +37,8 @@
 ## Later (ideas)
 - [ ] Vim motions / bindings (optional mode): `j`/`k` up/down, `gg`/`G` top/bottom (`g`/`G` exist), `ctrl+d`/`ctrl+u` half page, `/` search, `V` visual range select, counts (`5j`). Today `j`/`J` = parallel downloads, `h` = help, `l` = login: move those in vim mode
 - [x] USB Manager tab: drives / any folder → playlists (folders, M3U) → songs with BPM, key, Camelot, cues
-- [ ] USB Manager: copy selected songs / playlists to the stick (+ M3U), read rekordbox `export.pdb` playlists
+- [x] USB Manager: folder tree of playlists, `p` new M3U playlist from the selected songs; Analyzer: playlist side list filter (2026-12-08)
+- [ ] USB Manager: copy selected songs / playlists to the stick, add songs to an existing M3U, read rekordbox `export.pdb` playlists
 - [x] Better matching: YouTube Music "songs" search first (ISRC from ReccoBeats when known), then YouTube, SoundCloud (12/12 official audio on a chart sample)
 - [x] Sort both tables by any column (`s` next column, `S` back to # order, or click a header)
 - [x] Analyzer `X`: remove songs downloaded in several formats, pop-up picks the format to keep

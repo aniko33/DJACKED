@@ -72,7 +72,8 @@ def read_m3u(path):
 
 
 def scan(root):
-    """Playlists under root: ([(name, [song paths])], rekordbox export found). First entry = every song."""
+    """Playlists under root: ([(name, [song paths], folder or M3U path)], rekordbox export found).
+    First entry = every song (path None)."""
     root = Path(root)
     folders, m3us = {}, []
     for dirpath, dirnames, filenames in os.walk(root):
@@ -87,10 +88,56 @@ def scan(root):
                 folders.setdefault(here, []).append(f)
             elif f.suffix.lower() in (".m3u", ".m3u8"):
                 m3us.append(f)
-    lists = [(f"▤ {m.stem}", read_m3u(m)) for m in m3us]
-    lists += [(str(d.relative_to(root)) if d != root else "(top folder)", songs) for d, songs in folders.items()]
-    every = sorted({s for _, songs in lists for s in songs})
-    return [("★ all songs", every)] + lists, (root / "PIONEER" / "rekordbox" / "export.pdb").exists()
+    lists = [(f"▤ {m.stem}", read_m3u(m), m) for m in m3us]
+    lists += [(str(d.relative_to(root)) if d != root else "(top folder)", songs, d) for d, songs in folders.items()]
+    every = sorted({s for _, songs, _ in lists for s in songs})
+    return [("★ all songs", every, None)] + lists, (root / "PIONEER" / "rekordbox" / "export.pdb").exists()
+
+
+def tree(lists, root):
+    """The playlists of scan() as a folder tree: {"name", "index" (into lists), "children": {name: node}}.
+    M3U files sit in their folder. A folder with no music of its own gets an entry appended to lists
+    with every song below it, so each node shows something. The root's index = its own songs ("(top folder)")."""
+    root = Path(root)
+    top = {"name": "", "index": None, "children": {}}
+
+    def node(parts):
+        n = top
+        for p in parts:
+            n = n["children"].setdefault(p, {"name": p, "index": None, "children": {}})
+        return n
+    for i, (name, _, where) in enumerate(list(lists)):
+        if where is None:  # ★ all songs: shown on its own, above the tree
+            continue
+        rel = where.relative_to(root).parts
+        if where.is_file():  # M3U
+            node(rel[:-1])["children"][name] = {"name": name, "index": i, "children": {}}
+        else:
+            node(rel)["index"] = i
+
+    def songs_below(n, parts):
+        own = lists[n["index"]][1] if n["index"] is not None else []
+        below = sorted({s for k, c in n["children"].items() for s in songs_below(c, parts + [k])} | set(own))
+        if n["index"] is None and n is not top:
+            lists.append(("/".join(parts), below, root.joinpath(*parts)))
+            n["index"] = len(lists) - 1
+        return below
+    songs_below(top, [])
+    return top
+
+
+def write_m3u(path, songs):
+    """Write an extended M3U8 playlist: [(song path, track dict)], paths relative to the playlist when possible
+    (so it keeps working when the stick gets another drive letter / mount point), with / as separator."""
+    path = Path(path)
+    lines = ["#EXTM3U"]
+    for f, t in songs:
+        try:
+            rel = Path(os.path.relpath(f, path.parent)).as_posix()
+        except ValueError:  # another drive on Windows
+            rel = str(f)
+        lines += [f"#EXTINF:{round(t.get('duration') or 0)},{', '.join(t.get('artists') or [])} - {t.get('name', '')}", rel]
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 FLATS = {"Db": "C#", "Eb": "D#", "Gb": "F#", "Ab": "G#", "Bb": "A#"}

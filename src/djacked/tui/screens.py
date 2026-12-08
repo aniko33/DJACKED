@@ -24,17 +24,6 @@ from .theme import ACCENT, DIM
 class LoginScreen(ModalScreen):
     """Login dialog: opens the local login page, or takes a pasted sp_dc cookie. Dismisses with the login or "logout"."""
     BINDINGS = [Binding("escape", "dismiss(None)", "cancel")]
-    CSS = f"""
-    LoginScreen {{ align: center middle; background: #000000 70%; }}
-    #dialog {{ width: 84; height: auto; padding: 1 2; background: #141414; border: solid {ACCENT}; }}
-    #dialog Static {{ margin-bottom: 1; }}
-    #cookie {{ height: 1; border: none; padding: 0 1; background: #262626; }}
-    #cookie:focus {{ background: #303a37; }}
-    #buttons {{ height: 1; margin-top: 1; }}
-    #buttons Button {{ margin-right: 1; min-width: 10; border: none; height: 1; padding: 0 2; background: #303030; }}
-    #buttons #page {{ background: {ACCENT}; color: #0c0c0c; text-style: bold; }}
-    #msg {{ color: #ff5f5f; height: auto; margin: 0; }}
-    """
 
     def __init__(self):
         super().__init__()
@@ -96,10 +85,6 @@ class LoginScreen(ModalScreen):
 class ConfirmScreen(ModalScreen):
     """Yes/no question for a big action (e.g. download a whole playlist). Dismisses with True/False."""
     BINDINGS = [Binding("escape,n", "dismiss(False)", "no"), Binding("enter,y", "dismiss(True)", "yes")]
-    CSS = f"""
-    ConfirmScreen {{ align: center middle; background: #000000 60%; }}
-    #confirmbox {{ width: 64; height: auto; padding: 1 2; background: #141414; border: solid {ACCENT}; }}
-    """
 
     def __init__(self, title, body):
         super().__init__()
@@ -116,14 +101,34 @@ class ConfirmScreen(ModalScreen):
             self.dismiss(False)
 
 
+class NameScreen(ModalScreen):
+    """Ask for a name (e.g. a new playlist). Dismisses with the stripped text, or None."""
+    BINDINGS = [Binding("escape", "dismiss(None)", "cancel")]
+
+    def __init__(self, title, body, placeholder=""):
+        super().__init__()
+        self.title_, self.body, self.placeholder = title, body, placeholder
+
+    def compose(self):
+        with Vertical(id="namebox"):
+            yield Static(self.body)
+            yield Input(placeholder=self.placeholder)
+            yield Static(f"[{DIM}][b]enter[/] create · [b]esc[/] cancel[/]")
+
+    def on_mount(self):
+        self.query_one("#namebox").border_title = self.title_
+        self.query_one(Input).focus()
+
+    def on_input_submitted(self, event):
+        event.stop()
+        if event.value.strip():
+            self.dismiss(event.value.strip())
+
+
 class QuitScreen(ModalScreen):
     """Ctrl+C confirmation; warns when a download would be interrupted."""
     BINDINGS = [Binding("escape", "dismiss(False)", "stay"), Binding("n", "dismiss(False)", "stay"),
                 Binding("q", "dismiss(True)", "quit")]
-    CSS = """
-    QuitScreen { align: center middle; background: #000000 60%; }
-    #quitbox { width: 60; height: auto; padding: 1 2; background: #141414; border: solid #ff5f5f; }
-    """
 
     def __init__(self, downloading):
         super().__init__()
@@ -145,11 +150,6 @@ class QuitScreen(ModalScreen):
 class ChooseScreen(ModalScreen):
     """No sure match for a track: the user picks the right upload (or skips the track)."""
     BINDINGS = [Binding("escape", "dismiss(None)", "skip")]
-    CSS = """
-    ChooseScreen { align: center middle; background: #000000 60%; }
-    #choose { width: 110; height: auto; max-height: 32; background: #141414; border: solid #f0c674; padding: 0 1; }
-    #choose > .option-list--option-highlighted { background: #1d3b53; color: #ffffff; text-style: none; }
-    """
 
     def __init__(self, t, cands):
         super().__init__()
@@ -205,8 +205,9 @@ HELP = [  # (section, [(keys, what)]); keep in step with the BINDINGS in app.py 
                     ("d", "download selected · again = pause"), ("D", "stop the download"),
                     ("f · F", "next · previous format"), ("j · J", "more · fewer parallel downloads")]),
     ("usb manager", [("enter", "open the drive under the cursor"), ("/", "open any folder by path"),
-                     ("r", "look for drives again"), ("u", "use it as download + export folder"), ("↑↓ playlists", "show that playlist's songs")]),
-    ("analyzer", [("A", "analyse: grid, key, hot cues"),
+                     ("r", "look for drives again"), ("u", "use it as download + export folder"), ("↑↓ playlists", "show that playlist's songs"),
+                     ("enter playlists", "fold / unfold a folder"), ("p", "new M3U playlist from the selected songs")]),
+    ("analyzer", [("↑↓ playlists", "show only that playlist's songs"), ("A", "analyse: grid, key, hot cues"),
                   ("x", "export rekordbox.xml"), ("p", "re-pick this song's source"),
                   ("X", "remove duplicates: keep one format")]),
 ]
@@ -215,11 +216,6 @@ HELP = [  # (section, [(keys, what)]); keep in step with the BINDINGS in app.py 
 class HelpScreen(ModalScreen):
     """Every key, grouped (the footer only shows the main ones)."""
     BINDINGS = [Binding("escape,h,q", "dismiss(None)", "close")]
-    CSS = f"""
-    HelpScreen {{ align: center middle; background: #000000 60%; }}
-    #help {{ width: 120; max-width: 95%; height: auto; max-height: 95%; padding: 0 2 1 2; background: #141414; border: solid {ACCENT}; }}
-    #help Static {{ width: 1fr; }}
-    """
 
     def compose(self):
         def column(sections):  # plain Text, not markup: keys like [ ] would be read as tags
@@ -249,11 +245,6 @@ def plural(n, word):
 class DupesScreen(ModalScreen):
     """Songs downloaded in several formats: pick the format to keep. Dismisses with it, or None."""
     BINDINGS = [Binding("escape", "dismiss(None)", "cancel")]
-    CSS = """
-    DupesScreen { align: center middle; background: #000000 60%; }
-    #dupes { width: 76; height: auto; max-height: 24; background: #141414; border: solid #ff5f5f; padding: 0 1; }
-    #dupes > .option-list--option-highlighted { background: #1d3b53; color: #ffffff; text-style: none; }
-    """
 
     def __init__(self, groups):
         super().__init__()
@@ -286,11 +277,6 @@ class DupesScreen(ModalScreen):
 class FormatMenu(ModalScreen):
     """Drop-down of audio formats with their tips, under the format button."""
     BINDINGS = [Binding("escape", "dismiss(None)", "close")]
-    CSS = f"""
-    FormatMenu {{ background: transparent; }}
-    #menu {{ width: 72; height: auto; max-height: 30; background: #141414; border: solid {ACCENT}; padding: 0 1; }}
-    #menu > .option-list--option-highlighted {{ background: #1d3b53; color: #ffffff; text-style: none; }}
-    """
 
     def __init__(self, current, right, top):
         super().__init__()
@@ -319,25 +305,6 @@ class FormatMenu(ModalScreen):
 class SettingsScreen(ModalScreen):
     """Account + defaults (format, download folder, export folder). Dismisses with the new settings dict or None."""
     BINDINGS = [Binding("escape", "dismiss(None)", "cancel")]
-    # rekordbox-preferences style: one line per setting, label column on the left, flat 1-row controls
-    CSS = f"""
-    SettingsScreen {{ align: center middle; background: #000000 70%; }}
-    #settings {{ width: 100; max-width: 95%; height: auto; padding: 1 2; background: #141414; border: solid {ACCENT}; }}
-    #settings .row {{ height: 1; margin-bottom: 1; }}
-    #settings .label {{ width: 18; color: #9e9e9e; }}
-    #settings .hint {{ height: 1; margin: 0 0 1 18; color: {DIM}; }}
-    #settings Input {{ width: 1fr; height: 1; border: none; padding: 0 1; background: #262626; }}
-    #settings Input:focus {{ background: #303a37; }}
-    #sfmt {{ width: 1fr; }}
-    #sfmt > SelectCurrent {{ height: 1; border: none; padding: 0 1; background: #262626; }}
-    #sfmt:focus > SelectCurrent {{ background: #303a37; }}
-    #account {{ width: 1fr; }}
-    #settings Button {{ height: 1; min-width: 10; border: none; padding: 0 2; margin-left: 1; background: #303030; }}
-    #settings Button:focus {{ text-style: bold; background: #404040; }}
-    #sbuttons {{ height: 1; margin-top: 1; align-horizontal: right; }}
-    #spath {{ width: 1fr; }}
-    #sbuttons #save {{ background: {ACCENT}; color: #0c0c0c; text-style: bold; }}
-    """
 
     def __init__(self, fmt, out):
         super().__init__()

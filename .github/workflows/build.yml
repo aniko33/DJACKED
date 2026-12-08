@@ -19,6 +19,7 @@ env:
     --collect-data librosa --collect-data textual_image
     --exclude-module numba.np.ufunc.tbbpool
     --copy-metadata djacked
+    --collect-data djacked
 
 jobs:
   linux:
