@@ -15,7 +15,7 @@ from ..export import export_all
 from ..tracks import best_key, track_label
 from ..util import Control, cues_text, mmss, settings, short, xml_path
 from .screens import ConfirmScreen, DupesScreen, plural
-from .sorting import sort_rows
+from .sorting import matches, sort_rows
 from .theme import DIM, cam_cell, cue_tags, feat_cell
 from .widgets import SelTable
 
@@ -28,12 +28,18 @@ class AnalyzerTab:
         self.select_rows("atable", [i for i, (_, _, a) in enumerate(self.installed) if (a or {}).get("version") != VERSION],
                          "songs not analysed")
 
-    def refresh_analyzer(self):
-        """Re-scan the output folder and rebuild the Analyzer table."""
+    def refresh_analyzer(self, stems=None):
+        """Re-scan the output folder and rebuild the Analyzer table, keeping the selection and cursor (by file; with
+        stems = the selected songs by name without extension, so a song whose other format was deleted stays picked)."""
         if self.exporting:  # rows are being updated by the running analysis
             return
         table = self.query_one("#atable", SelTable)
+        picked = {self.installed[r][0] for r in table.selected if r < len(self.installed)}
+        cursor = self.installed[table.cursor_row][0] if 0 <= table.cursor_row < len(self.installed) else None
         self.ainstalled = installed(self.out)  # folder order; self.installed is the sorted view
+        if stems is not None:
+            picked = {k for k, *_ in self.ainstalled if k.rsplit(".", 1)[0] in stems}
+            cursor = next((k for k, *_ in self.ainstalled if cursor and k.rsplit(".", 1)[0] == cursor.rsplit(".", 1)[0]), None)
         counts = {}
         for key, *_ in self.ainstalled:
             counts[folder(key)] = counts.get(folder(key), 0) + 1
@@ -46,7 +52,7 @@ class AnalyzerTab:
         for name in self.afolders[1:]:
             side.add_row(Text.assemble(name or "(top folder)", (f"  {counts[name]}", DIM)))
         side.move_cursor(row=self.afolders.index(self.afilter))
-        self.fill_analyzer()
+        self.fill_analyzer(picked, cursor)
         table.border_title = f"installed songs in {short(self.out)} · x exports to {short(xml_path(self.out))}"
         self.analyzer_status()
         self.render_ainfo(table.cursor_row if self.installed else None)
@@ -62,6 +68,8 @@ class AnalyzerTab:
         s = self.sort["atable"]
         rows = [r for r in self.ainstalled if self.afilter is None or folder(r[0]) == self.afilter]
         pos = {row[0]: i for i, row in enumerate(rows)}
+        if spec := self.filters["atable"]:  # ctrl+f: new = not analysed (by this version)
+            rows = [r for r in rows if matches(spec, r[1], r[2], new=(r[2] or {}).get("version") != VERSION)]
         self.installed = (sort_rows(rows, *s, lambda row: (*row[1:], {"#": pos[row[0]], "fmt": Path(row[0]).suffix}))
                           if s else rows)
         table.clear(columns=True)  # rebuilt on every visit (reset() only clears the selection)
@@ -185,8 +193,10 @@ class AnalyzerTab:
         keys = [key for key, *_ in self.ainstalled]
 
         def delete(fmt):
+            table = self.query_one("#atable", SelTable)
+            stems = {self.installed[r][0].rsplit(".", 1)[0] for r in table.selected if r < len(self.installed)}
             gone = remove_duplicates(self.out, keys, fmt)
-            self.refresh_analyzer()
+            self.refresh_analyzer(stems)
             self.say(f"kept .{fmt} · deleted {len(gone)} duplicate files")
 
         def picked(fmt):

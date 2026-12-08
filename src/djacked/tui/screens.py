@@ -18,7 +18,7 @@ from ..spotify import logout, save_login
 from ..util import settings
 from ..tracks import track_label
 from ..util import mmss
-from .theme import ACCENT, DIM
+from .theme import ACCENT, DIM, THEME, THEMES
 
 
 class LoginScreen(ModalScreen):
@@ -125,6 +125,41 @@ class NameScreen(ModalScreen):
             self.dismiss(event.value.strip())
 
 
+class FilterScreen(ModalScreen):
+    """ctrl+f (or / in vim mode): one line of filter words for the active table. Dismisses with the text ('' =
+    clear the filter) or None (esc). A malformed bpm:/key: term is explained under the input, not applied."""
+    BINDINGS = [Binding("escape", "dismiss(None)", "cancel")]
+
+    def __init__(self, text, where):
+        super().__init__()
+        self.text, self.where = text, where
+
+    def compose(self):
+        from .sorting import FILTER_HELP
+        with Vertical(id="filterbox"):
+            yield Static(f"Show only the {self.where} that match [b]every[/] word:")
+            yield Input(self.text, placeholder="e.g.  daft bpm:120-128 key:8A~ new", id="ftext")
+            yield Static("", id="ferror")
+            yield Static(f"[{DIM}]{escape(FILTER_HELP)}\n[b]enter[/] apply · empty + enter = show all · [b]esc[/] cancel[/]")
+
+    def on_mount(self):
+        self.query_one("#filterbox").border_title = "filter"
+        self.query_one(Input).focus()
+
+    def on_input_changed(self, event):
+        self.query_one("#ferror", Static).update("")
+
+    def on_input_submitted(self, event):
+        from .sorting import parse_filter
+        event.stop()
+        try:
+            parse_filter(event.value)
+        except ValueError as e:
+            self.query_one("#ferror", Static).update(f"[#ff5f5f]{escape(str(e))}[/]")
+            return
+        self.dismiss(event.value.strip())
+
+
 class QuitScreen(ModalScreen):
     """Ctrl+C confirmation; warns when a download would be interrupted."""
     BINDINGS = [Binding("escape", "dismiss(False)", "stay"), Binding("n", "dismiss(False)", "stay"),
@@ -190,32 +225,37 @@ class ChooseScreen(ModalScreen):
         self.dismiss(None if event.option.id == "skip" else self.cands[int(event.option.id)])
 
 HELP = [  # (section, [(keys, what)]); keep in step with the BINDINGS in app.py and widgets.py
-    ("general", [("1 · 2 · 3", "Downloader · Analyzer · USB tab"), ("h", "this help"), ("=", "settings: login, format, folders"),
-                 ("l", "log in to Spotify"), ("ctrl+v", "paste"), ("q · ctrl+c", "quit")]),
+    ("general", [("1 · 2 · 3", "Downloader · Analyzer · USB tab"), ("h · ?", "this help"),
+                 ("=", "settings: format, folders, theme, keys"), ("l · L", "log in to Spotify"), ("ctrl+v", "paste"),
+                 ("ctrl+f", "filter: words bpm: key: new"), ("q · ctrl+c", "quit")]),
     ("select (every tab)", [("space", "select / unselect, cursor moves down"), ("shift+↑↓", "range (from a selected row: deselects)"),
                             ("mouse drag", "range, like shift+↑↓"), ("home/end · g/G", "first / last row"),
                             ("shift+pgup/pgdn", "range by a page"), ("shift+home/end", "range to the top / end"),
                             ("ctrl+click", "select / unselect"),
-                            ("a", "select all / none"), ("esc", "clear the selection"),
+                            ("a", "select all / none"), ("i", "invert the selection"), ("esc", "clear the selection"),
                             ("n", "select what's left to do"),
                             ("c", "select tracks that mix with this one")]),
     ("sort (every tab)", [("s · S", "sort by the next · previous column"), ("[ · ]", "ascending ▲ · descending ▼"),
                           ("ctrl+s", "back to the original order (#)"), ("click a header", "sort by it, again to reverse")]),
     ("downloader", [("/", "type or paste a playlist link"), ("enter", "load the picked playlist(s)"),
                     ("d", "download selected · again = pause"), ("D", "stop the download"),
-                    ("f · F", "next · previous format"), ("j · J", "more · fewer parallel downloads")]),
+                    ("f · F", "next · previous format"), ("j · J  + · -", "more · fewer parallel downloads")]),
     ("usb manager", [("enter", "open the drive under the cursor"), ("/", "open any folder by path"),
                      ("r", "look for drives again"), ("u", "use it as download + export folder"), ("↑↓ playlists", "show that playlist's songs"),
-                     ("enter playlists", "fold / unfold a folder"), ("p", "new M3U playlist from the selected songs")]),
+                     ("enter playlists", "fold / unfold a folder"), ("p", "new M3U from the selected songs")]),
     ("analyzer", [("↑↓ playlists", "show only that playlist's songs"), ("A", "analyse: grid, key, hot cues"),
                   ("x", "export rekordbox.xml"), ("p", "re-pick this song's source"),
                   ("X", "remove duplicates: keep one format")]),
+    ("vim keys (settings › keys)", [("j · k", "down · up (5j = 5 rows)"), ("gg · G", "first · last row (5G = row 5)"),
+                                    ("ctrl+d · ctrl+u", "half a page down · up"), ("V", "visual range: j/k select, V/esc ends"),
+                                    ("gt · gT", "next · previous tab"),
+                                    ("/", "filter"), ("+ - ? L", "parallel · help · login")]),
 ]
 
 
 class HelpScreen(ModalScreen):
     """Every key, grouped (the footer only shows the main ones)."""
-    BINDINGS = [Binding("escape,h,q", "dismiss(None)", "close")]
+    BINDINGS = [Binding("escape,h,q,question_mark", "dismiss(None)", "close")]
 
     def compose(self):
         def column(sections):  # plain Text, not markup: keys like [ ] would be read as tags
@@ -326,7 +366,20 @@ class SettingsScreen(ModalScreen):
             with Horizontal(classes="row"):
                 yield Static("export folder", classes="label")
                 yield Input(settings().get("export", ""), placeholder=str(self.out), id="sexport")
-            yield Static("rekordbox.xml goes here · empty = the download folder", classes="hint")
+            yield Static("rekordbox.xml + collection.nml go here · empty = the download folder", classes="hint")
+            cfg = settings()
+            with Horizontal(classes="row"):
+                yield Static("replaygain tags", classes="label")
+                yield Select([("off · leave loudness alone", "off"), ("on · write ReplayGain when analysing", "on")],
+                             value="on" if cfg.get("replaygain") else "off", allow_blank=False, id="srg")
+            with Horizontal(classes="row"):
+                yield Static("theme", classes="label")
+                yield Select([(name, name) for name in THEMES], value=THEME, allow_blank=False, id="stheme")
+            with Horizontal(classes="row"):
+                yield Static("keys", classes="label")
+                yield Select([("standard", "standard"), ("vim · j/k, gg/G, ctrl+d/u, V, /, counts", "vim")],
+                             value="vim" if cfg.get("keys") == "vim" else "standard", allow_blank=False, id="skeys")
+            yield Static("a new theme shows after a restart", classes="hint")
             with Horizontal(id="sbuttons"):
                 yield Static(f"[{DIM}]{escape(str(SETTINGS))}[/]", id="spath")
                 yield Button("cancel", id="cancel")
@@ -355,7 +408,9 @@ class SettingsScreen(ModalScreen):
                 self.app.action_login()
         elif bid == "save":
             out = self.query_one("#sout", Input).value.strip() or "downloads"
-            self.dismiss({"format": self.query_one("#sfmt", Select).value, "out": out,
-                          "export": self.query_one("#sexport", Input).value.strip()})
+            self.dismiss({**settings(), "format": self.query_one("#sfmt", Select).value, "out": out,
+                          "export": self.query_one("#sexport", Input).value.strip(),
+                          "replaygain": self.query_one("#srg", Select).value == "on",
+                          "theme": self.query_one("#stheme", Select).value, "keys": self.query_one("#skeys", Select).value})
         else:
             self.dismiss(None)

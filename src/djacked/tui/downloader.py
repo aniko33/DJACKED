@@ -20,7 +20,7 @@ from ..spotify import load, my_playlists, playlist_id
 from ..tracks import track_file
 from ..util import Control, Stopped, cache_get, cache_put, mmss, safe, short
 from .screens import ConfirmScreen
-from .sorting import sort_rows
+from .sorting import matches, sort_rows
 from .theme import DIM, STATUS, cam_cell, feat_cell, meter
 from .widgets import GRAPHICS, SelTable
 
@@ -173,11 +173,17 @@ class DownloaderTab:
 
     def show(self, title, tracks, multi):
         """Fill the collection table; ✔ marks tracks already on disk."""
+        table = self.query_one("#tracks", SelTable)
+        keep_ids, cursor_id = set(), None
+        if title == self.title_ and self.tracks:  # the same playlist again (fresh copy from Spotify): keep the picks
+            keep_ids = {self.tracks[r]["id"] for r in table.selected if r < len(self.tracks)}
+            if 0 <= table.cursor_row < len(self.tracks):
+                cursor_id = self.tracks[table.cursor_row]["id"]
         self.title_, self.order, self.multi = title, tracks, multi
         # kept beside the tracks, not in them: they're also the cached copy
         self.on_disk = {id(t) for t in tracks if track_file(self.out, t)}
         self.estimates = self.local_estimates(tracks)
-        self.fill_tracks()
+        self.fill_tracks({id(t) for t in tracks if t["id"] in keep_ids}, next((t for t in tracks if t["id"] == cursor_id), None))
         self.head()
         self.say(self.idle_message())
         self.query_one("#tracks", SelTable).focus()
@@ -201,6 +207,8 @@ class DownloaderTab:
         pos = {id(t): i for i, t in enumerate(self.order)}
         self.tracks = (sort_rows(self.order, *s, lambda t: (t, None, {"n": pos[id(t)], "st": int(id(t) in self.on_disk)}))
                        if s else list(self.order))
+        if spec := self.filters["tracks"]:  # ctrl+f: new = not on disk yet
+            self.tracks = [t for t in self.tracks if matches(spec, t, self.estimates.get(id(t)), new=id(t) not in self.on_disk)]
         self.setup_columns(self.multi)
         table = self.query_one("#tracks", SelTable)
         table.reset()
@@ -209,7 +217,8 @@ class DownloaderTab:
             table.add_row(*cells, *([t["playlist"]] if self.multi else []), str(round(t["bpm"])) if t["bpm"] else "-",
                           t["key"] or "-", cam_cell(t), mmss(t["duration"]),
                           *(feat_cell(t, self.estimates.get(id(t)), k) for k, _ in FEATURES), key=str(i))
-        table.border_title = f"collection · {self.title_} · ✔ {len(self.on_disk)}/{len(self.tracks)} on disk"
+        table.border_title = (f"collection · {self.title_} · ✔ {len(self.on_disk)}/{len(self.order)} on disk"
+                              + (f" · filter: {len(self.tracks)} shown" if self.filters["tracks"] else ""))
         self.restore(table, [i for i, t in enumerate(self.tracks) if id(t) in keep],
                      next((i for i, t in enumerate(self.tracks) if t is cursor), None))
 
@@ -280,7 +289,8 @@ class DownloaderTab:
                 self.say("every track of this playlist is already on disk")
                 return
             # nothing selected = the whole playlist: one keypress could start hundreds of downloads, so ask
-            body = (f"Download [b]{new}[/] new tracks of [b]{escape(self.title_)}[/] as {FORMATS[self.fmt][0]}?\n"
+            shown = f"the {len(self.tracks)} shown (filter) of " if self.filters["tracks"] else ""
+            body = (f"Download [b]{new}[/] new tracks of {shown}[b]{escape(self.title_)}[/] as {FORMATS[self.fmt][0]}?\n"
                     f"[{DIM}]{len(self.tracks) - new} already on disk are skipped · to pick tracks instead: "
                     f"esc, then space to select[/]")
             self.push_screen(ConfirmScreen("download playlist", body),

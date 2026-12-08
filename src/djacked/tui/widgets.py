@@ -13,11 +13,13 @@ from .theme import CURSOR_SELECTED, SELECTED
 
 class SelTable(DataTable):
     """DataTable with file-manager multi-selection shown as a row background:
-    space / ctrl+click toggle, shift+arrows / shift+click / mouse drag select a range, a = all/none, esc = none.
+    space / ctrl+click toggle, shift+arrows / shift+click / mouse drag select a range, a = all/none, i = invert,
+    esc = none. With the app's vim keys on: j/k, counts, gg/G, ctrl+d/u, V visual range, / filter.
     A range starting on a selected row deselects instead (like mc / Total Commander)."""
     BINDINGS = [
         Binding("space", "toggle", "select"),
         Binding("a", "select_all", "all"),
+        Binding("i", "invert", "invert", show=False),
         Binding("escape", "clear", "clear"),
         Binding("shift+down", "extend(1)", "range", show=False),
         Binding("shift+up", "extend(-1)", "range", show=False),
@@ -44,6 +46,7 @@ class SelTable(DataTable):
         # a range is being extended, row where a mouse drag started
         self.selected, self.anchor, self.base, self.expect = set(), 0, set(), set()
         self.ranging, self.drag, self.had_selection = False, None, False
+        self.count, self.pending_g, self.visual = 0, False, False  # vim keys: count prefix, first g of gg, V mode
         self.painted = set()  # selection as last drawn
 
     def reset(self):
@@ -131,6 +134,66 @@ class SelTable(DataTable):
         self.selected = set() if len(self.selected) == self.row_count else set(range(self.row_count))
         self.base = set(self.selected)
         self.changed()
+
+    def action_invert(self):
+        self.selected = set(range(self.row_count)) - self.selected
+        self.base = set(self.selected)
+        self.changed()
+
+    # --- vim keys (settings › keys = vim): handled here, before the app's own bindings for j / h / l ---
+    VIM_PAGE = {"ctrl+d": 1, "ctrl+u": -1}
+
+    def on_key(self, event):
+        if not getattr(self.app, "vim", False) or not self.row_count and event.key not in ("slash", "h", "l", "j", "k"):
+            return
+        key, n = event.key, max(1, self.count)
+        if key.isdigit() and (key != "0" or self.count):  # counts: 5j, 12G
+            self.count = self.count * 10 + int(key)
+        elif key == "g":
+            if self.pending_g:
+                self.vim_go(n - 1 if self.count else 0)
+            self.pending_g = not self.pending_g
+            event.stop()
+            event.prevent_default()
+            return
+        elif self.pending_g and key in ("t", "T"):  # gt / gT: next / previous tab (digits are counts here)
+            tabs = ["downloader", "analyzer", "usb"]
+            cur = self.app.query_one("#tabs").active
+            self.app.action_tab(tabs[(tabs.index(cur) + (1 if key == "t" else -1)) % 3])
+        elif key in ("j", "k"):
+            self.vim_go(self.cursor_row + (n if key == "j" else -n))
+        elif key == "G":
+            self.vim_go(n - 1 if self.count else self.row_count - 1)
+        elif key in self.VIM_PAGE:
+            self.vim_go(self.cursor_row + self.VIM_PAGE[key] * n * max(1, self.size.height // 2))
+        elif key == "V":
+            self.visual = not self.visual
+            if self.visual:  # the range starts here, like shift+arrows
+                self.anchor, self.base = self.cursor_row, set(self.selected)
+                self.select_range(self.cursor_row)
+        elif key == "escape" and self.visual:
+            self.visual = False
+        elif key == "slash":
+            self.app.action_filter()
+        elif key in ("h", "l"):  # in vim mode they move (sideways), not help / login: ? and L do those
+            self.scroll_relative(x=-4 if key == "h" else 4, animate=False)
+        else:
+            self.count, self.pending_g = 0, False
+            return
+        if not key.isdigit():
+            self.count = 0
+        self.pending_g = False
+        event.stop()
+        event.prevent_default()
+
+    def vim_go(self, row):
+        """Move the cursor (clamped); in visual mode the range follows it."""
+        row = max(0, min(self.row_count - 1, row))
+        if self.visual:
+            self.move_to(row)
+            self.select_range(row)
+        else:
+            self.move_cursor(row=row)
 
     def action_clear(self):
         self.selected, self.base = set(), set()

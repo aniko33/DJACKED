@@ -11,7 +11,7 @@ from ..tracks import best_key
 from ..usb import drives, scan, song_info, tree, write_m3u
 from ..util import mmss, safe, settings, short
 from .screens import ConfirmScreen, NameScreen, plural
-from .sorting import sort_rows
+from .sorting import matches, sort_rows
 from .theme import DIM, STATUS, cam_cell
 from .widgets import SelTable
 
@@ -164,6 +164,9 @@ class UsbTab:
         pos = {id(t): i for i, t in enumerate(self.usb_order)}
         self.usb_songs = (sort_rows(self.usb_order, *s, lambda t: (t, self.usb_an.get(t["path"]), {"n": pos[id(t)], "fmt": t["fmt"], "cues": int(t["cues"])}))
                           if s else list(self.usb_order))
+        if spec := self.filters["usbsongs"]:  # ctrl+f: new = no hot cues in the file yet
+            self.usb_songs = [t for t in self.usb_songs
+                              if matches(spec, t, self.usb_an.get(t["path"]), new=not t["cues"], cues=t["cues"])]
         table.clear(columns=True)
         table.reset()
         title_w, artist_w = self.text_widths(70, panes=38)

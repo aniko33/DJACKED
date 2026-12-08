@@ -5,6 +5,7 @@ import sys
 import threading
 from pathlib import Path
 
+from rich.markup import escape
 from rich.text import Text
 from textual import work
 from textual.app import App
@@ -15,13 +16,13 @@ from textual_image.widget import Image as CoverImage  # must be imported before 
 
 from ..config import FEATURES
 from ..logs import log
-from ..util import Stopped, save_settings, short
+from ..util import Stopped, save_settings, settings, short
 from .analyzer import AnalyzerTab
 from .clipboard import clip_get, clip_set
 from .downloader import DownloaderTab
-from .screens import ChooseScreen, FormatMenu, HelpScreen, LoginScreen, QuitScreen, SettingsScreen
-from .sorting import camelot_match, sort_value
-from .theme import DIM
+from .screens import ChooseScreen, FilterScreen, FormatMenu, HelpScreen, LoginScreen, QuitScreen, SettingsScreen
+from .sorting import camelot_match, parse_filter, sort_value
+from .theme import DIM, themed_css
 from .usb_tab import UsbTab
 from .widgets import GRAPHICS, SelTable
 
@@ -35,7 +36,7 @@ class DjackedApp(DownloaderTab, AnalyzerTab, UsbTab, App):
     event routing shared by the tabs, sorting/selection, clipboard and quit stay here. Styles: css/*.tcss."""
     TITLE = "djacked"
     ENABLE_COMMAND_PALETTE = False
-    CSS_PATH = ["css/app.tcss", "css/screens.tcss"]
+    CSS = themed_css()  # css/app.tcss + css/screens.tcss in the theme's colours (setting "theme")
     BINDINGS = [
         Binding("1", "tab('downloader')", "downloader", show=False),
         Binding("2", "tab('analyzer')", "analyzer", show=False),
@@ -69,6 +70,11 @@ class DjackedApp(DownloaderTab, AnalyzerTab, UsbTab, App):
         Binding("j", "jobs(1)", "parallel", show=False),
         Binding("J", "jobs(-1)", "fewer parallel", show=False),
         Binding("equals_sign", "settings", "settings", show=False),
+        Binding("ctrl+f", "filter", "filter", show=False),
+        Binding("question_mark", "help", "help", show=False),
+        Binding("L", "login", "login", show=False),
+        Binding("plus", "jobs(1)", "parallel", show=False),
+        Binding("minus", "jobs(-1)", "fewer parallel", show=False),
         Binding("ctrl+c", "ctrl_c", "quit", priority=True, show=False),
         Binding("ctrl+v", "paste", "paste", priority=True, show=False),
     ]
@@ -129,6 +135,9 @@ class DjackedApp(DownloaderTab, AnalyzerTab, UsbTab, App):
         self.multi = False  # several playlists loaded (adds a playlist column)
         self.order = []  # collection in playlist order (self.tracks is the sorted view the table shows)
         self.sort = {"tracks": None, "atable": None, "usbsongs": None}  # table id -> (column key, descending) or None
+        self.filters = {"tracks": None, "atable": None, "usbsongs": None}  # table id -> parse_filter() spec or None
+        self.filter_text = {"tracks": "", "atable": "", "usbsongs": ""}  # what was typed, shown in the head
+        self.vim = settings().get("keys") == "vim"  # vim keys in the tables (SelTable.on_key)
         # USB Manager: drives shown, open drive/folder, its playlists, songs of the open playlist (sorted view + order)
         self.drive_rows, self.usb_root, self.usb_lists, self.usb_songs, self.usb_order = [], None, [], [], []
         self.usb_nlists = 0  # real playlists on the drive (usb_lists also holds folder-tree nodes)
@@ -185,7 +194,7 @@ class DjackedApp(DownloaderTab, AnalyzerTab, UsbTab, App):
 
     def text_widths(self, fixed, panes=0):
         """Title/artist column widths: what the window leaves after the fixed columns (60/40 split).
-        shortcut: computed when a table is filled, not on resize; reload the playlist / revisit the tab to refit."""
+        Computed when a table is filled; a resize refills the tables (on_resize → refit)."""
         free = max(40, self.size.width - panes - fixed)
         return min(60, max(24, free * 6 // 10)), min(40, max(16, free * 4 // 10))
 
@@ -236,6 +245,13 @@ class DjackedApp(DownloaderTab, AnalyzerTab, UsbTab, App):
                 info = f" · {self.title_} · {len(self.tracks)} tracks · {len(self.on_disk)} on disk"
             sel = self.query_one("#tracks", SelTable).selection_info()
             info += f" · {sel}" if sel else ""
+        ftid = {"usb": "usbsongs", "analyzer": "atable"}.get(tab, "tracks")
+        if self.filters[ftid]:
+            shown = {"tracks": self.tracks, "atable": self.installed, "usbsongs": self.usb_songs}[ftid]
+            total = {"tracks": self.order, "usbsongs": self.usb_order}.get(ftid)
+            if total is None:  # Analyzer: the playlist side list narrows first
+                total = [r for r in self.ainstalled if self.afilter is None or r[0].rpartition("/")[0] == self.afilter]
+            info += f" · [#f0c674]filter “{escape(self.filter_text[ftid])}” {len(shown)}/{len(total)}[/]"
         self.query_one("#head", Static).update(f"djacked{info}[#f0c674]{state}[/]   [{DIM}]{who}[/]")
         # stop/login come and go in the footer; head() also runs on every selection change, and refreshing the bindings
         # rebuilds the footer, so only when they change
@@ -270,9 +286,13 @@ class DjackedApp(DownloaderTab, AnalyzerTab, UsbTab, App):
         """Save the settings dict and switch to its format / download folder (unless a job is running)."""
         if not cfg:
             return
+        theme_changed = cfg.get("theme", "djacked") != (settings().get("theme") or "djacked")
         save_settings(cfg)
         self.fmt = cfg["format"]
+        self.vim = cfg.get("keys") == "vim"
         self.render_format()
+        if theme_changed:
+            saved += " · the new theme shows after a restart"
         if cfg["out"] != self.out:
             if self.ctl or self.exporting:
                 self.notify("saved; the new download folder applies after the running job (restart)", severity="warning")
@@ -390,22 +410,63 @@ class DjackedApp(DownloaderTab, AnalyzerTab, UsbTab, App):
         if {"tracks": self.ctl, "atable": self.exporting}.get(tid):  # running jobs address rows by position
             self.say("sorting waits until the running job is finished")
             return
-        table = self.query_one(f"#{tid}", SelTable)
-        rows = {"tracks": self.tracks, "atable": self.installed, "usbsongs": self.usb_songs}[tid]
-        if not rows:
+        if not {"tracks": self.tracks, "atable": self.installed, "usbsongs": self.usb_songs}[tid]:
             return
-        cursor = rows[table.cursor_row] if 0 <= table.cursor_row < len(rows) else None
         self.sort[tid] = sort
-        if tid == "tracks":
-            self.fill_tracks({id(rows[r]) for r in table.selected}, cursor)
-        elif tid == "usbsongs":
-            self.fill_usb_songs({id(rows[r]) for r in table.selected}, cursor)
-        else:
-            self.fill_analyzer({rows[r][0] for r in table.selected}, cursor and cursor[0])
+        self.rebuild(tid)
         names = {"key": "key (Camelot)", "cam": "key (Camelot)", "st": "on disk", "pl": "playlist", "n": "#",
                  **{short: name for name, short in FEATURES}}
         self.say(f"sorted by {names.get(sort[0], sort[0])} {'▼' if sort[1] else '▲'} · s/S next/previous column · [ ▲ ] ▼ · ctrl+s # order"
                  if sort else "in # order")
+
+    def rebuild(self, tid):
+        """Refill one table in its current sort and filter, keeping the selection and the row under the cursor."""
+        table = self.query_one(f"#{tid}", SelTable)
+        rows = {"tracks": self.tracks, "atable": self.installed, "usbsongs": self.usb_songs}[tid]
+        cursor = rows[table.cursor_row] if 0 <= table.cursor_row < len(rows) else None
+        picked = [rows[r] for r in table.selected if r < len(rows)]
+        if tid == "tracks":
+            self.fill_tracks({id(t) for t in picked}, cursor)
+        elif tid == "usbsongs":
+            self.fill_usb_songs({id(t) for t in picked}, cursor)
+        else:
+            self.fill_analyzer({r[0] for r in picked}, cursor and cursor[0])
+
+    # --- filter (ctrl+f, / in vim mode) ---
+    def action_filter(self):
+        tid = self.sort_tid()
+        if {"tracks": self.ctl, "atable": self.exporting}.get(tid):  # running jobs address rows by position
+            self.say("filtering waits until the running job is finished")
+            return
+        where = {"tracks": "tracks", "atable": "installed songs", "usbsongs": "songs"}[tid]
+        self.push_screen(FilterScreen(self.filter_text[tid], where), lambda text: self.set_filter(tid, text))
+
+    def set_filter(self, tid, text):
+        """FilterScreen result: '' clears, None (esc) changes nothing."""
+        if text is None:
+            return
+        spec = parse_filter(text)
+        self.filters[tid], self.filter_text[tid] = spec, text if spec else ""
+        self.rebuild(tid)
+        if tid == "atable":
+            self.render_ainfo(0 if self.installed else None)
+        self.head()
+        shown = len({"tracks": self.tracks, "atable": self.installed, "usbsongs": self.usb_songs}[tid])
+        self.say(f"filter: {shown} shown · actions apply to what is shown · ctrl+f again to change, empty clears"
+                 if spec else "filter cleared: everything shown")
+
+    # --- refit the tables to a new window size (column widths are computed when a table is filled) ---
+    def on_resize(self, event):
+        if getattr(self, "refit_timer", None):
+            self.refit_timer.stop()
+        self.refit_timer = self.set_timer(0.4, self.refit)  # once the drag of the window edge settles
+
+    def refit(self):
+        busy = {"tracks": self.ctl, "atable": self.exporting}
+        for tid in ("tracks", "atable", "usbsongs"):
+            rows = {"tracks": self.tracks, "atable": self.installed, "usbsongs": self.usb_songs}[tid]
+            if rows and not busy.get(tid):
+                self.rebuild(tid)
 
     # --- USB Manager: drives / any folder → playlists (folders, M3U) → songs ---
     # --- deck (dj info + cover) ---

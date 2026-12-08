@@ -2,12 +2,40 @@
 from rich.style import Style
 from rich.text import Text
 
+from pathlib import Path
+
 from ..config import CAMELOT, SECTION_COLORS, SECTION_TAGS
+from ..util import settings
+
+# Themes (= setting "theme", applied at start): the default palette's colours -> this theme's. The same map is
+# applied to the CSS files and to the colours below, so a theme is just a list of swaps.
+DEFAULT = {"accent": "#5fd7af", "dim": "#4e4e4e", "cursor": "#1d3b53", "selected": "#2d4a3e", "cursor_selected": "#2f7563",
+           "bg": "#0c0c0c", "panel": "#141414", "border": "#303030", "label": "#808080"}
+THEMES = {
+    "djacked": {},
+    "amber": {"accent": "#ffaf5f", "cursor": "#3a2d1a", "selected": "#3d3a1e", "cursor_selected": "#6b5a20"},
+    "ocean": {"accent": "#5fafff", "cursor": "#1f2f5f", "selected": "#1d3d4d", "cursor_selected": "#2f5f87",
+              "panel": "#101620", "border": "#2a3550"},
+    "contrast": {"accent": "#00ffaf", "dim": "#8a8a8a", "cursor": "#0000af", "selected": "#005f00",
+                 "cursor_selected": "#008700", "bg": "#000000", "panel": "#000000", "border": "#6c6c6c",
+                 "label": "#bcbcbc"},
+}
+THEME = settings().get("theme") if settings().get("theme") in THEMES else "djacked"
+PALETTE = {**DEFAULT, **THEMES[THEME]}
 
 
-ACCENT, DIM = "#5fd7af", "#4e4e4e"
-SELECTED = Style(bgcolor="#2d4a3e", color="#ffffff")
-CURSOR_SELECTED = Style(bgcolor="#2f7563", color="#ffffff", bold=True)  # cursor on a selected row: between the cursor blue and selection green
+def themed_css():
+    """app.tcss + screens.tcss with the theme's colours swapped in."""
+    css = "\n".join((Path(__file__).parent / "css" / name).read_text() for name in ("app.tcss", "screens.tcss"))
+    for name, old in DEFAULT.items():
+        css = css.replace(old, PALETTE[name])
+    return css
+
+
+ACCENT, DIM = PALETTE["accent"], PALETTE["dim"]
+SELECTED = Style(bgcolor=PALETTE["selected"], color="#ffffff")
+# cursor on a selected row: between the cursor blue and selection green
+CURSOR_SELECTED = Style(bgcolor=PALETTE["cursor_selected"], color="#ffffff", bold=True)
 STATUS = {"ok": Text("✔", "green"), "skip": Text("↷", "bright_black"), "start": Text("▸", "yellow"),
           "stop": Text("■", "bright_black")}
 

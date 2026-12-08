@@ -303,3 +303,24 @@ def test_mix_loops():
     cues = [[0.1, "Intro"], [6 * bar + 0.1, "Chorus"], [40 * bar + 0.1, "Outro"]]
     loops = mix_loops(cues, sections, [[0.1, 120.0]], [], 45 * bar)
     assert loops == [[0.1, round(0.1 + 4 * bar, 3), "Intro loop"], [round(40 * bar + 0.1, 3), round(44 * bar + 0.1, 3), "Outro loop"]]
+
+
+def test_filter():
+    import pytest
+    from djacked.tui.sorting import matches, parse_filter
+    t = {"name": "One More Time", "artists": ["Daft Punk"], "album": "Discovery", "bpm": 123, "key": "F#m",
+         "camelot": "11A", "camelot_color": None, "features": {}, "playlist": "Classics", "duration": 320}
+    assert parse_filter("") is None and parse_filter("   ") is None
+    s = parse_filter("daft BPM:120-128 key:10A~ new")
+    assert s["bpm"] == (120, 128) and (11, "A") in s["keys"] and (12, "A") not in s["keys"]
+    assert matches(s, t, new=True) and not matches(s, t, new=False)  # already done: filtered out by "new"
+    assert not matches(parse_filter("bpm:124"), t) and matches(parse_filter("bpm:123"), t)
+    assert matches(parse_filter("key:F#m"), t) and not matches(parse_filter("key:8A,9A"), t)
+    assert matches(parse_filter("classics"), t)  # the playlist name counts as text too
+    assert not matches(parse_filter("cues"), t) and matches(parse_filter("cues"), t, {"cues": [[0, "Intro"]]})
+    assert matches(parse_filter("nocues"), t, cues=False)
+    assert matches(parse_filter("bpm:124"), t, {"bpm": 124.2})  # the analysed BPM wins, like the bpm column
+    with pytest.raises(ValueError):
+        parse_filter("bpm:fast")
+    with pytest.raises(ValueError):
+        parse_filter("key:H")

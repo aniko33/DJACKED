@@ -26,6 +26,14 @@ NameScreen { align: center middle; background: #000000 60%; }
 #namebox Input:focus { background: #303a37; }
 
 
+/* FilterScreen */
+FilterScreen { align: center middle; background: #000000 60%; }
+#filterbox { width: 90; max-width: 95%; height: auto; padding: 1 2; background: #141414; border: solid $dj-accent; }
+#filterbox Input { border: none; height: 1; padding: 0 1; margin: 1 0 0 0; background: #262626; }
+#filterbox Input:focus { background: #303a37; }
+#ferror { height: 1; margin-bottom: 1; }
+
+
 /* QuitScreen */
 QuitScreen { align: center middle; background: #000000 60%; }
 #quitbox { width: 60; height: auto; padding: 1 2; background: #141414; border: solid #ff5f5f; }
@@ -39,7 +47,7 @@ ChooseScreen { align: center middle; background: #000000 60%; }
 
 /* HelpScreen */
 HelpScreen { align: center middle; background: #000000 60%; }
-#help { width: 120; max-width: 95%; height: auto; max-height: 95%; padding: 0 2 1 2; background: #141414; border: solid $dj-accent; }
+#help { width: 120; max-width: 95%; height: auto; max-height: 95%; padding: 0 2 1 2; background: #141414; border: solid $dj-accent; overflow-y: auto; }
 #help Static { width: 1fr; }
 
 
@@ -64,9 +72,9 @@ SettingsScreen { align: center middle; background: #000000 70%; }
 #settings .hint { height: 1; margin: 0 0 1 18; color: $dj-dim; }
 #settings Input { width: 1fr; height: 1; border: none; padding: 0 1; background: #262626; }
 #settings Input:focus { background: #303a37; }
-#sfmt { width: 1fr; }
-#sfmt > SelectCurrent { height: 1; border: none; padding: 0 1; background: #262626; }
-#sfmt:focus > SelectCurrent { background: #303a37; }
+#settings Select { width: 1fr; }
+#settings Select > SelectCurrent { height: 1; border: none; padding: 0 1; background: #262626; }
+#settings Select:focus > SelectCurrent { background: #303a37; }
 #account { width: 1fr; }
 #settings Button { height: 1; min-width: 10; border: none; padding: 0 2; margin-left: 1; background: #303030; }
 #settings Button:focus { text-style: bold; background: #404040; }
