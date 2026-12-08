@@ -314,7 +314,7 @@ def parser():
     ap = argparse.ArgumentParser(prog="djacked", formatter_class=raw, description="""examples:
   djacked https://open.spotify.com/playlist/xxxx -f aiff   download a playlist
   djacked search daft punk one more time -d 1              find a song, download result 1
-  djacked analyze                                          beat grid + hot cues + rekordbox.xml
+  djacked analyze                                          grid, cues, loops + rekordbox / Traktor / M3U export
   djacked sync                                             only the new tracks of every playlist
   djacked tui                                              the interactive interface
 
@@ -352,7 +352,7 @@ that were removed from a playlist are counted (see --log for the list), never de
     sub.add_parser("logout", parents=[common], help="forget the saved account")
     sub.add_parser("list", parents=[jsonopt, common], formatter_class=raw, help="list your playlists",
                    description="examples:\n  djacked list\n  djacked list --json\n\nYour playlists, with the id to download them.")
-    p = sub.add_parser("analyze", parents=[common], formatter_class=raw, help="analyse songs + write rekordbox.xml",
+    p = sub.add_parser("analyze", parents=[common], formatter_class=raw, help="analyse songs + export (rekordbox, Traktor, M3U)",
                        description=f"""examples:
   djacked analyze
   djacked analyze "{out}/My Playlist" --no-tags
