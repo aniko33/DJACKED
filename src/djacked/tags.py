@@ -151,3 +151,51 @@ def write_cues(path, cues):
     else:
         return False
     return True
+
+
+# --- ReplayGain 2 (EBU R128 loudness, reference -18 LUFS): optional, players and Serato/Mixxx/Traktor can level by it ---
+RG_REF, R128_REF = -18.0, -23.0  # ReplayGain 2 reference; Opus' own R128_TRACK_GAIN is relative to -23 LUFS
+
+
+def write_replaygain(path, loud):
+    """REPLAYGAIN_TRACK_GAIN / _PEAK from analysis["loudness"] ({"lufs", "peak"}); Opus also gets R128_TRACK_GAIN.
+    The audio itself is never changed. Returns False for formats without tags (webm) or no measurement."""
+    if not loud or loud.get("lufs") is None:
+        return False
+    fmt = str(path).rsplit(".", 1)[-1].lower()
+    gain = f"{RG_REF - loud['lufs']:+.2f} dB"
+    vals = {"REPLAYGAIN_TRACK_GAIN": gain}
+    if loud.get("peak") is not None:
+        vals["REPLAYGAIN_TRACK_PEAK"] = f"{loud['peak']:.6f}"
+    if fmt in ("mp3", "wav", "aiff"):
+        audio = None
+        if fmt == "mp3":
+            try:
+                id3 = ID3(path)
+            except ID3NoHeaderError:
+                id3 = ID3()
+        else:
+            audio = WAVE(path) if fmt == "wav" else AIFF(path)
+            if audio.tags is None:
+                audio.add_tags()
+            id3 = audio.tags
+        for k, v in vals.items():
+            id3.delall(f"TXXX:{k}")
+            id3.delall(f"TXXX:{k.lower()}")
+            id3.add(TXXX(encoding=3, desc=k, text=v))
+        audio.save() if audio is not None else id3.save(path)
+    elif fmt == "m4a":
+        audio = MP4(path)
+        for k, v in vals.items():
+            audio[f"----:com.apple.iTunes:{k.lower()}"] = [MP4FreeForm(v.encode())]
+        audio.save()
+    elif fmt in ("flac", "opus"):
+        audio = FLAC(path) if fmt == "flac" else OggOpus(path)
+        for k, v in vals.items():
+            audio[k] = [v]
+        if fmt == "opus":  # Q7.8 fixed point, what opus decoders apply
+            audio["R128_TRACK_GAIN"] = [str(round((R128_REF - loud["lufs"]) * 256))]
+        audio.save()
+    else:
+        return False
+    return True

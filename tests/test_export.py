@@ -1,0 +1,68 @@
+"""Exports: Traktor NML, M3U8 per playlist folder, ReplayGain tags. Run: uv run pytest"""
+import subprocess
+import xml.etree.ElementTree as ET
+
+import mutagen
+import pytest
+
+from djacked.export import export_all, nml_key, nml_location
+from djacked.tags import write_replaygain
+
+T = {"id": "x", "name": "Song", "artists": ["A"], "album": "LP", "album_artist": "A", "track_number": 1, "disc": 1,
+     "cover": None, "date": "2024-05-01", "duration": 1.0, "bpm": 124.0,
+     "key": "Am", "camelot": "8A", "features": {}, "playlist": "House"}
+A = {"bpm": 124.0, "tempo": [[0.25, 124.0]], "cues": [[0.25, "Intro"], [16.0, "Chorus"]], "duration": 1.0,
+     "loops": [[0.25, 8.0, "Intro loop"]], "key": [9, 0], "version": 5}
+
+
+def lib_on_disk(tmp_path):
+    for k in ("House/A - Song.mp3", "Techno/B - Other.flac"):
+        (tmp_path / k).parent.mkdir(exist_ok=True)
+        (tmp_path / k).write_bytes(b"x" * 2048)
+    return {"House/A - Song.mp3": {"track": T, "analysis": A},
+            "Techno/B - Other.flac": {"track": {**T, "name": "Other", "artists": ["B"], "key": "F#", "playlist": "Techno"},
+                                      "analysis": None}}
+
+
+def test_export_all(tmp_path):
+    written = export_all(lib_on_disk(tmp_path), tmp_path, tmp_path / "out" / "rekordbox.xml")
+    assert [p.name for p in written] == ["rekordbox.xml", "collection.nml", "House.m3u8", "Techno.m3u8"]
+    assert (tmp_path / "House" / "House.m3u8").read_text() == "#EXTM3U\n#EXTINF:1,A - Song\nA - Song.mp3\n"
+    nml = ET.parse(tmp_path / "out" / "collection.nml").getroot()
+    entries = nml.findall("COLLECTION/ENTRY")
+    assert len(entries) == 2 and entries[0].get("TITLE") == "Song"
+    cues = entries[0].findall("CUE_V2")
+    assert [(c.get("TYPE"), c.get("HOTCUE"), c.get("START")) for c in cues] == [
+        ("4", "-1", "250.000000"), ("0", "0", "250.000000"), ("0", "1", "16000.000000"), ("5", "-1", "250.000000")]
+    assert cues[0].find("GRID").get("BPM") == "124.000000" and cues[3].get("LEN") == "7750.000000"
+    assert entries[0].find("MUSICAL_KEY").get("VALUE") == "21" and entries[1].find("MUSICAL_KEY").get("VALUE") == "6"
+    loc = entries[0].find("LOCATION")
+    keys = [e.get("KEY") for e in nml.iter("PRIMARYKEY")]
+    assert keys[0] == loc.get("VOLUME") + loc.get("DIR") + loc.get("FILE")  # playlists point at collection entries
+    assert [n.get("NAME") for n in nml.iter("NODE") if n.get("TYPE") == "PLAYLIST"] == ["House", "Techno"]
+
+
+def test_nml_helpers(tmp_path):
+    vol, dir_, file = nml_location(tmp_path / "a b" / "x.mp3")
+    assert file == "x.mp3" and dir_.startswith("/:") and dir_.endswith("a b/:")
+    assert nml_key({"key": "C", "key_estimated": False}, None) == 0 and nml_key({"key": "Bm"}, None) == 23
+    assert nml_key({"key": ""}, None) is None
+
+
+@pytest.mark.parametrize("fmt,codec", [("mp3", ["-c:a", "libmp3lame"]), ("flac", []), ("m4a", ["-c:a", "aac"]),
+                                       ("opus", ["-c:a", "libopus"]), ("aiff", [])])
+def test_replaygain(tmp_path, fmt, codec):
+    f = tmp_path / f"t.{fmt}"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=d=1", *codec, str(f)], check=True)
+    assert write_replaygain(f, {"lufs": -9.5, "peak": 0.98})
+    assert write_replaygain(f, {"lufs": -9.5, "peak": 0.98})  # rewriting replaces
+    tags = mutagen.File(f).tags
+    def first(v):
+        v = v.text[0] if hasattr(v, "text") else v[0]
+        return bytes(v).decode() if isinstance(v, (bytes, bytearray)) or type(v).__name__ == "MP4FreeForm" else str(v)
+    vals = {str(k).upper(): first(v) for k, v in (tags.items() if hasattr(tags, "items") else tags)}
+    gain = next(v for k, v in vals.items() if k.endswith("REPLAYGAIN_TRACK_GAIN"))
+    assert gain == "-8.50 dB" and sum(k.endswith("REPLAYGAIN_TRACK_GAIN") for k in vals) == 1
+    if fmt == "opus":
+        assert vals["R128_TRACK_GAIN"] == str(round(-13.5 * 256))
+    assert not write_replaygain(f, None)

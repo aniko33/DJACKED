@@ -15,7 +15,7 @@ from .library import analyse_files, installed
 from .library import folder as folder_of
 from .login_page import start_login_server
 from .logs import log, setup_log
-from .rekordbox import write_rekordbox
+from .export import export_all
 from .spotify import load, login_valid, logout, my_playlists, search, session
 from .tracks import best_key, track_label
 from .util import cues_text, mmss, safe, settings, xml_path
@@ -109,9 +109,10 @@ def cli_download(name, tracks, out, fmt, console, jobs=3):
         sys.exit(1)
 
 
-def cli_analyze(folder, console, data, tags=True):
+def cli_analyze(folder, console, data, tags=True, replaygain=False):
     """Analyse every song in a download folder (or one playlist folder in it): beat grid, key, hot cues
-    (also written into the files as Serato markers unless tags=False), then write rekordbox.xml to the export folder.
+    (also written into the files as Serato markers unless tags=False; ReplayGain tags with replaygain=True), then write
+    rekordbox.xml + collection.nml to the export folder and an M3U8 into every playlist folder.
     Messages go to console (stderr), the result table to data (stdout)."""
     from rich.progress import (BarColumn, MofNCompleteColumn, Progress, SpinnerColumn, TaskProgressColumn, TextColumn,
                                TimeElapsedColumn, TimeRemainingColumn)
@@ -148,18 +149,19 @@ def cli_analyze(folder, console, data, tags=True):
             console.print(f"[dim]{done:>{width}}[/] " + (f"[red]✘ fail[/] {escape(label)} [dim]{escape(err)}[/]" if err
                                                           else f"[green]✔ ok  [/] {escape(label)}"))
         failed_ = []
-        lib, failed = analyse_files([(k, t) for k, t, _ in entries], root, progress, tags=tags)
+        lib, failed = analyse_files([(k, t) for k, t, _ in entries], root, progress, tags=tags, replaygain=replaygain)
     table = Table("Track", "BPM", "Key", "Hot cues", header_style="bold", title="Analysis")
     for k, t, _ in entries:
         a = (lib.get(k) or {}).get("analysis")
         table.add_row(escape(track_label(t)), f"{a['bpm']:.1f}" if a and a["bpm"] else "-", best_key(t, a) or "-",
                       cues_text(a))
     data.print(table)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    write_rekordbox(lib, root, path)
-    console.print(f"[bold green]Exported[/] → [cyan]{escape(str(path))}[/]\n[dim]rekordbox: Preferences › Advanced › Database › "
+    written = export_all(lib, root, path)
+    console.print(f"[bold green]Exported[/] → [cyan]{escape(str(path))}[/] · [cyan]{escape(str(written[1]))}[/] · "
+                  f"{len(written) - 2} M3U8 playlists\n[dim]rekordbox: Preferences › Advanced › Database › "
                   "rekordbox xml, then the 'rekordbox xml' tree in the browser. DJUCED 6.3.2+: open the rekordbox.xml "
-                  "and import the playlists.[/]")
+                  "and import the playlists. Traktor: File › Import Another Collection › collection.nml. "
+                  "Serato / Engine DJ / VirtualDJ: import the .m3u8 in each playlist folder.[/]")
     if failed:
         sys.exit(1)
 
@@ -276,9 +278,12 @@ Download a playlist as DJ-tagged audio into <out>/<playlist>/. Run it again to r
   djacked analyze "{out}/My Playlist" --no-tags
 
 Beat grid, key and hot cues (Intro/Vocal/Chorus/Bridge/Outro) for every song in a folder, then rekordbox.xml
-(rekordbox and DJUCED 6.3.2+ import it) into the export folder: {xml_path('<folder>')}""")
+(rekordbox and DJUCED 6.3.2+ import it) and collection.nml (Traktor) into the export folder: {xml_path('<folder>')},
+and an .m3u8 playlist into every playlist folder.""")
     p.add_argument("folder", nargs="?", default=out, help=f"download folder, or one playlist folder in it (default: {out})")
     p.add_argument("--no-tags", action="store_true", help="don't write the hot cues into the audio files (Serato markers)")
+    p.add_argument("--replaygain", action="store_true", default=bool(cfg.get("replaygain")),
+                   help="also write ReplayGain loudness tags (the audio is not changed; default from the settings)")
     p = sub.add_parser("search", parents=[dl, jsonopt, common], formatter_class=raw, epilog=formats,
                        help="search songs on Spotify, -d to download", description="""examples:
   djacked search daft punk one more time
@@ -319,7 +324,7 @@ def main(argv=None):
     login = None
     try:
         if args.cmd == "analyze":
-            cli_analyze(args.folder, console, data, tags=not args.no_tags)
+            cli_analyze(args.folder, console, data, tags=not args.no_tags, replaygain=args.replaygain)
         elif args.cmd == "logout":
             logout()
             console.print("Logged out.")

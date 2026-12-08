@@ -14,7 +14,7 @@ import mutagen
 from .analysis import VERSION, analyse, quiet_worker
 from .config import FORMATS, LIBRARY
 from .logs import log
-from .tags import write_cues
+from .tags import write_cues, write_replaygain
 from .tracks import track_label
 
 
@@ -113,11 +113,12 @@ def remove_duplicates(out_root, keys, fmt):
     return gone
 
 
-def analyse_files(entries, out_root, progress=None, force=False, tags=True):
+def analyse_files(entries, out_root, progress=None, force=False, tags=True, replaygain=False):
     """Analyse [(key, track)] files (beat grid + hot cues on Intro/Vocal/Chorus/Bridge/Outro) that aren't analysed
     yet and save them in djacked-library.json. progress(done, total, label, error) is called once at the start
     (done=0, label=None: the total is known) and after each one.
-    force=True analyses them again even if done; tags=False doesn't write cues into the files. Returns (library, failed labels)."""
+    force=True analyses them again even if done; tags=False doesn't write cues into the files; replaygain=True also
+    writes ReplayGain tags (the audio isn't changed). Returns (library, failed labels)."""
     out_root = Path(out_root)
     lib = library(out_root)
     todo = [(k, t) for k, t in entries if force or ((lib.get(k) or {}).get("analysis") or {}).get("version") != VERSION]
@@ -137,12 +138,24 @@ def analyse_files(entries, out_root, progress=None, force=False, tags=True):
                         write_cues(out_root / k, done[k]["cues"])
                     except Exception:
                         log.exception("could not write cues into %s", k)
+                if tags and replaygain:
+                    try:
+                        write_replaygain(out_root / k, done[k].get("loudness"))
+                    except Exception:
+                        log.exception("could not write ReplayGain into %s", k)
             except Exception as e:  # unreadable file etc.: exported without grid/cues, retried next time
                 log.exception("analysis failed: %s", k)
                 failed.append(track_label(t))
                 err = str(e)
             if progress:
                 progress(i, len(todo), track_label(t), err)
+        if tags and replaygain:  # analysed earlier: their loudness is known, only the tags are missing
+            for k, _ in entries:
+                if k not in done and (a := (lib.get(k) or {}).get("analysis")) and a.get("loudness"):
+                    try:
+                        write_replaygain(out_root / k, a["loudness"])
+                    except Exception:
+                        log.exception("could not write ReplayGain into %s", k)
     finally:  # also on Ctrl+C: keep what was analysed
         ex.shutdown(wait=False, cancel_futures=True)
         tracks = dict(entries)

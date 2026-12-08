@@ -11,9 +11,9 @@ from ..config import FEATURES, SECTION_COLORS, SECTION_TAGS
 from ..download import repick
 from ..library import analyse_files, duplicates, folder, installed, remove_duplicates
 from ..logs import log
-from ..rekordbox import write_rekordbox
+from ..export import export_all
 from ..tracks import best_key, track_label
-from ..util import Control, cues_text, mmss, short, xml_path
+from ..util import Control, cues_text, mmss, settings, short, xml_path
 from .screens import ConfirmScreen, DupesScreen, plural
 from .sorting import sort_rows
 from .theme import DIM, cam_cell, cue_tags, feat_cell
@@ -141,7 +141,7 @@ class AnalyzerTab:
         self.call_from_thread(self.say, f"{'exporting' if xml else 'analysing'} {scope}: beat grids & cues…")
         try:
             entries = [self.installed[r][:2] for r in rows]
-            lib, failed = analyse_files(entries, self.out, progress, force)
+            lib, failed = analyse_files(entries, self.out, progress, force, replaygain=bool(settings().get("replaygain")))
             for r in rows:
                 key, t, _ = self.installed[r]
                 self.installed[r] = (key, t, (lib.get(key) or {}).get("analysis"))
@@ -156,9 +156,9 @@ class AnalyzerTab:
             msg = f"analysed {len(entries) - len(failed)}/{len(entries)} ({scope})"
             if xml:
                 path = xml_path(self.out)
-                path.parent.mkdir(parents=True, exist_ok=True)
-                write_rekordbox(lib, Path(self.out), path)
-                msg = f"exported {scope} ({len(lib)} tracks in the file) → {short(path)} (import it in rekordbox / DJUCED)"
+                written = export_all(lib, Path(self.out), path)
+                msg = (f"exported {scope} ({len(lib)} tracks) → {short(path)} (rekordbox / DJUCED) + collection.nml (Traktor)"
+                       f" + {len(written) - 2} .m3u8")
             self.call_from_thread(self.say, msg + (f" · {len(failed)} failed (see --log)" if failed else ""))
             self.call_from_thread(self.render_ainfo, table.cursor_row)
         except Exception as e:

@@ -29,6 +29,19 @@ def decode(path):
     return np.frombuffer(raw, dtype=np.float32)
 
 
+def loudness(path):
+    """EBU R128 integrated loudness (LUFS) and true peak (linear) of the original file, by ffmpeg; None if unknown.
+    For ReplayGain 2 tags: track gain = -18 - LUFS."""
+    import re
+    err = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", str(path), "-af", "ebur128=peak=true", "-f", "null", "-"],
+                         capture_output=True, text=True).stderr
+    summary = err.rsplit("Summary:", 1)[-1]
+    i, peak = re.search(r"I:\s+(-?[\d.]+) LUFS", summary), re.search(r"Peak:\s+(-?[\d.]+|-inf) dBFS", summary)
+    if not i:
+        return None
+    return {"lufs": float(i[1]), "peak": round(10 ** (float(peak[1]) / 20), 6) if peak and peak[1] != "-inf" else None}
+
+
 def comb(x, fps, bpms):
     """Fourier coefficient of signal x (fps frames/s) at each tempo: |z| = how strongly x pulses at that tempo,
     angle(z) = where the beats sit."""
@@ -297,7 +310,8 @@ def analyse(path, bpm_hint=None):
         raise ValueError("the file is silent (no audio in it)")
     s = structure(y, bpm_hint)
     db = [float(x) for x in s["downbeats"]]
-    info = {"duration": round(len(y) / AUDIO_SR, 3), "key": s["key"], "features": s["features"], "version": VERSION}  # file length for the XML; key: (pitch, mode)
+    info = {"duration": round(len(y) / AUDIO_SR, 3), "key": s["key"], "features": s["features"], "version": VERSION,
+            "loudness": loudness(path)}  # file length for the XML; key: (pitch, mode)
     if not db:
         return {"bpm": s["bpm"], "tempo": [], "cues": [], **info}  # no beat found: BPM only (or none)
     # constant grid: one marker on the first downbeat (DJ software extends it); live drummer: piecewise fit
