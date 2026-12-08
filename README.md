@@ -11,7 +11,7 @@ DJACKED is a time-saver for DJs. Preparing a set usually means hours of busywork
 
 - **Download**: paste a Spotify playlist link and get every track as a tagged audio file, in the format your gear plays. No Spotify Premium needed.
 - **Analyse**: it finds the **BPM, key (Camelot)** and **energy**, fits the **beat grid** and places **hot cues** on the intro, chorus, bridge and outro.
-- **Ready to play**: import everything into **rekordbox** or **DJUCED** with a single file, then check your USB stick before the gig.
+- **Ready to play**: import everything into **rekordbox**, **DJUCED** or **Traktor** with a single file (or the M3U playlists anywhere else), then check and fill your USB stick before the gig.
 
 What used to take an evening now runs while you make a coffee. Treat the auto cues as a first draft: a quick listen is still worth it before you play.
 
@@ -31,10 +31,12 @@ downloads/
 - 🎵 **Any playlist, any length** — public playlists without an account; your private playlists and **Liked Songs** with a free account
 - 🏷️ **DJ tags** — BPM, key, Camelot, energy, danceability, valence… written into every file, with cover art
 - 💾 **7 formats** — MP3 320k, M4A, AIFF, FLAC, WAV, Opus, WebM
-- 🥁 **Analysis** — beat grid on the kick, key detection, hot cues on Intro / Vocal / Chorus / Bridge / Outro, also written into the file (Serato markers)
+- 🥁 **Analysis** — beat grid on the kick (with or without Spotify's BPM; hip-hop and DnB too), key detection, hot cues on Intro / Vocal / Chorus / Bridge / Breakdown / Drop / Outro, 8-bar loops on intro and outro, loudness; cues also written into the file (Serato markers)
 - 🎯 **Accurate matching** — official audio from YouTube Music first (by ISRC when known), then YouTube and SoundCloud
-- 💽 **USB Manager** — browse the playlists and songs on a USB stick or any folder, with BPM, key and cues
-- 🎛️ **Export** — `rekordbox.xml` with grid, hot cues and playlists for rekordbox and DJUCED
+- 💽 **USB Manager** — browse the playlists and songs on a USB stick or any folder (rekordbox exports included), with BPM, key and cues; copy songs and playlists onto the stick, build and extend M3U playlists
+- 🎛️ **Export** — `rekordbox.xml` (rekordbox, DJUCED) and `collection.nml` (Traktor) with grid, hot cues, loops and playlists, plus an `.m3u8` per playlist; optional ReplayGain tags
+- 🔄 **Sync** — `djacked sync` keeps every playlist of your library (or the ones you pick) up to date, fetching only new tracks
+- 🔎 **Filter** — `ctrl+f`: words, `bpm:120-128`, `key:8A~` (harmonic matches), `new`; optional vim keys and colour themes
 - 🖥️ **Two ways to use it** — a one-line command, or a full-screen terminal interface
 - ⏯️ **Resumable** — run it again and it continues where it stopped
 
@@ -85,8 +87,11 @@ djacked https://open.spotify.com/playlist/xxxx -j 6
 # Find a song and download result 1
 djacked search daft punk one more time -d 1
 
-# Get beat grids + hot cues and a rekordbox.xml to import
+# Get beat grids + hot cues and rekordbox.xml / collection.nml / .m3u8 to import
 djacked analyze downloads
+
+# Every playlist of your library, only the new tracks
+djacked sync
 
 # Your Liked Songs and private playlists (log in once, free account is fine)
 djacked login
@@ -112,20 +117,23 @@ Browse your playlists, pick tracks, download, analyse, export and check your USB
 | `D` | stop | `x` | export `rekordbox.xml` |
 | `/` | paste a playlist link | `p` | pick a different source for a song |
 | `f` | change format | `X` | remove duplicates (pick the format to keep) |
+| `ctrl+f` | filter (`bpm:` `key:` `new`…) | `ctrl+f` | filter |
 
 Tab 2 has a **playlists** list on the left: pick one to see (and analyse) only its songs.
 
-Tab 3: **USB Manager** — pick a drive (`enter`) or type any folder (`/`); the left tree shows its folders and M3U playlists, `↑↓` shows their songs with BPM, key, Camelot and whether they carry hot cues. `u` (after a confirm) makes that drive/folder the default download + export folder. `p` makes a new M3U playlist on the stick from the selected songs. `r` looks for drives again.
+Tab 3: **USB Manager** — pick a drive (`enter`) or type any folder (`/`); the left tree shows its folders and M3U playlists, `↑↓` shows their songs with BPM, key, Camelot and whether they carry hot cues. `u` (after a confirm) makes that drive/folder the default download + export folder. `p` makes a new M3U playlist on the stick from the selected songs, `m` adds them to an existing one, `C` copies them (with their analyses and playlist) to another drive. A stick exported by rekordbox shows its own playlists too (◆). `r` looks for drives again.
 
-Every tab: `n` selects what's left to do (not downloaded / not analysed), `c` selects tracks that mix harmonically with the one under the cursor, `esc` clears the selection, `s` / `S` sort by the next / previous column (or click any column header), `[` ascending, `]` descending, `ctrl+s` back to the original order, `=` settings, `q` quit (asks first while something runs).
+Every tab: `n` selects what's left to do (not downloaded / not analysed), `c` selects tracks that mix harmonically with the one under the cursor, `i` inverts the selection, `ctrl+f` filters, `esc` clears the selection, `s` / `S` sort by the next / previous column (or click any column header), `[` ascending, `]` descending, `ctrl+s` back to the original order, `=` settings (format, folders, ReplayGain, theme, vim keys), `q` quit (asks first while something runs).
 
 Press **`h`** for the full list of keys. The bottom bar shows only the main ones.
 
-## Import into rekordbox or DJUCED
+## Import into rekordbox, DJUCED, Traktor…
 
 1. Run `djacked analyze` (or press `x` in the Analyzer tab).
 2. **rekordbox:** *Preferences → Advanced → Database → rekordbox xml* → choose `downloads/rekordbox.xml`, then right-click a playlist under *rekordbox xml → djacked* → *Import Playlist*.
    **DJUCED 6.3.2+:** open `rekordbox.xml` in DJUCED's browser → right-click a playlist → *Import*.
+   **Traktor:** *File → Import Another Collection* → `collection.nml` (next to `rekordbox.xml`; not yet tested in Traktor itself).
+   **Serato, VirtualDJ, others:** each playlist folder has a `<playlist>.m3u8`; Serato also reads the hot cues from the files.
 
 > Auto hot cues are a smart first draft, not magic: check them by ear before your set.
 
@@ -141,6 +149,8 @@ Press **`h`** for the full list of keys. The bottom bar shows only the main ones
 **Where does the audio come from?** Spotify gives the track list and metadata; the audio is found on YouTube Music (the official audio, by ISRC when known), then YouTube and SoundCloud, and matched by title, artist and length. When it isn't sure, the interface lets you choose.
 
 **Is my password safe?** DJACKED never asks for it. `djacked login` copies your existing Spotify browser login, and stores it only on your computer.
+
+**What leaves my computer?** Playlist and search requests go to Spotify, audio searches and downloads to YouTube / SoundCloud, and the Spotify track IDs of loaded tracks go to [ReccoBeats](https://reccobeats.com) (a free service) for the energy / danceability values and the ISRC used for matching. Nothing else: no account, no analytics.
 
 **Which format should I pick?** `mp3` plays everywhere. For CDJs/rekordbox lossless, pick `aiff`. Avoid `opus`/`webm` for DJ software.
 

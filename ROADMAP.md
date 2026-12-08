@@ -26,19 +26,33 @@
 - [x] USB Manager `u`: drive/folder as default download + export folder (2026-12-08)
 - [x] Review fixes (2026-12-08): CLI subcommands (`download/tui/login/logout/list/analyze/search`, old flags kept hidden), stdout = data / stderr = messages, `--json`, `--version`, examples in every `-h`, `analyze --no-tags`, real expired-login check; TUI: `q` asks while busy, `X` and `u` confirm, paste per tab, clipboard off the UI thread, toasts only for warnings
 - [x] ~~Listening deck~~ removed (lag in tmux; DJ software does playback better)
+- [x] Roadmap pass (2026-12-08, evening; synthetic genre bench `tests/bench_genres.py`, 65+ tests):
+  - Grid without Spotify's BPM (local files, USB): guess-free tempo scan as a rescue (a 126 BPM track was 123 BPM in 3 pieces); constant grids for hip-hop / breakbeat / DnB from the onset envelope; tempo fine-tuning no longer clamped at ±2 %. Bench: 17/18 tempos (was 12/18)
+  - Downbeat from kick + harmonic change: hot cues on bar 1 on 17/18 bench tracks (was 5/18, mostly 2 beats off)
+  - Breakdown / Drop sections (K / D), 8-bar intro / outro loops (rekordbox memory loops, Traktor loops), EBU R128 loudness
+  - Export: Traktor `collection.nml`, `.m3u8` in every playlist folder, optional ReplayGain tags (`--replaygain`, setting)
+  - Local feature estimates shown in the Downloader and written to tags as `DJACKED_FEATURES=estimated`
+  - pytest: `fields()` / `tag()` for all 7 formats, Serato Markers2 round trip against an independent reader
+  - TUI: `ctrl+f` filter (words, `bpm:`, `key:` incl. harmonic `~`, `new`, `cues`), `i` invert, selection kept across cache refresh / Analyzer refresh / `X` / resize, columns refit on resize, themes (djacked, amber, ocean, contrast), optional vim keys, settings for ReplayGain / theme / keys
+  - USB Manager: rekordbox `export.pdb` playlists (dependency-free reader; row counts checked on a real 3886-track export from rekordcrate's test data), `C` copy songs / playlists to a drive (analyses and playlist come along), `m` add to an existing M3U
+  - `djacked sync`: every playlist of the library (or a saved list), only new tracks, removed tracks reported never deleted
+  - Docs: ReccoBeats in the FAQ (what leaves the computer), `.python-version` = oldest supported Python (3.12, like the builds)
 
 ## Next (verify / fix)
 - [ ] First run of the build workflow (AppImage + Windows .exe): check both artifacts start, the TUI works in Windows Terminal, analysis (spawn) works on Windows, ctrl+c/ctrl+v, USB sticks listed with their label
 - [x] Create the GitHub repo: done (github.com/aniko33/DJACKED); decide whether to publish fresh screenshots (current ones show personal playlists)
-- [ ] Import `rekordbox.xml` in rekordbox and in DJUCED: tracks load, grid sits on the beat, hot cues land on phrase starts
-- [ ] Check auto-cue quality on more genres (house, techno, hip-hop, live recordings)
-- [ ] pytest: `fields()` and `tag()` per format (tests/test_core.py covers analysis, matching, parsing)
+- [ ] Import `rekordbox.xml` in rekordbox and in DJUCED: tracks load, grid sits on the beat, hot cues land on phrase starts, the new memory loops show
+- [ ] Import `collection.nml` in Traktor: locations resolve (Windows drive letter, macOS volume), grid, hot cues, loops, key, playlists
+- [ ] Check auto-cue quality on **real** music of more genres: the synthetic bench (`tests/bench_genres.py`) now covers house, techno, deep house, hip-hop with swing, pop, DnB and an arranged house track with breakdown / drop; re-check the 29 real house tracks of the 2026-12-06 review (grid within 35 ms on 26) after the downbeat change, and live recordings
+- [ ] DnB without Spotify's BPM still gets 130.5 (¾ of 174): the first grid path accepts it at 30 % kick-on-beat; raising that threshold needs the real-track check above first
+- [ ] Copy to a real USB stick (`C`) on Windows and macOS: drive list, free-space check, CDJ reads the copied folders
+- [x] ~~pytest: `fields()` and `tag()` per format~~ (tests/test_tags.py)
 
 ## Later (ideas)
-- [ ] Vim motions / bindings (optional mode): `j`/`k` up/down, `gg`/`G` top/bottom (`g`/`G` exist), `ctrl+d`/`ctrl+u` half page, `/` search, `V` visual range select, counts (`5j`). Today `j`/`J` = parallel downloads, `h` = help, `l` = login: move those in vim mode
+- [x] Vim keys (settings › keys): `j`/`k`, counts, `gg`/`G`, `ctrl+d`/`ctrl+u`, `V` visual range, `/` filter, `gt`/`gT` tabs; `+`/`-`, `?`, `L` for parallel / help / login (2026-12-08)
 - [x] USB Manager tab: drives / any folder → playlists (folders, M3U) → songs with BPM, key, Camelot, cues
 - [x] USB Manager: folder tree of playlists, `p` new M3U playlist from the selected songs; Analyzer: playlist side list filter (2026-12-08)
-- [ ] USB Manager: copy selected songs / playlists to the stick, add songs to an existing M3U, read rekordbox `export.pdb` playlists
+- [x] USB Manager: copy selected songs / playlists to the stick (`C`), add songs to an existing M3U (`m`), read rekordbox `export.pdb` playlists (◆) (2026-12-08)
 - [x] Better matching: YouTube Music "songs" search first (ISRC from ReccoBeats when known), then YouTube, SoundCloud (12/12 official audio on a chart sample)
 - [x] Sort both tables by any column (`s` next column, `S` back to # order, or click a header)
 - [x] Analyzer `X`: remove songs downloaded in several formats, pop-up picks the format to keep
@@ -46,15 +60,18 @@
 - [x] Selection: count on the table border, `esc` clears, `n` selects what's left to do, `c` selects Camelot-compatible tracks (harmonic mixing helper), messages say what an action runs on
 - [x] Selection ranges: shift/drag range deselects when it starts on a selected row, range start shown on the border, mouse drag (works in tmux), home/end g/G, distinct cursor colour on selected rows
 - [x] shift+arrow lag: 5x less terminal output and CPU per key (only changed rows repainted)
-- [ ] Selection: `i` invert, keep selection across cache refresh / `X`
-- [ ] Filter the collection ("not on disk", BPM range, key); text search
-- [ ] Refit column widths on terminal resize; keep selection across cache refresh
-- [ ] M3U playlist alongside the files; Serato / Traktor (NML) / Engine DJ export
-- [ ] Download all playlists in the library in one go; "sync" mode that only fetches new tracks
+- [x] Selection: `i` invert, keep selection across cache refresh / `X` (2026-12-08)
+- [x] Filter every table (`ctrl+f`): text, BPM range, key / harmonic keys, not on disk / not analysed, cues (2026-12-08)
+- [x] Refit column widths on terminal resize; keep selection across cache refresh (2026-12-08)
+- [x] M3U playlist alongside the files, Traktor (NML) export (2026-12-08)
+- [ ] Native Serato crates (`_Serato_/Subcrates/*.crate`) and Engine DJ database export: skipped for now (where Serato keeps crates for a drive vs the system disk, and whether it accepts tracks not yet in its database, need checking in Serato; Engine DJ's SQLite schema changes between versions). Both import the `.m3u8` playlists meanwhile
+- [x] Download all playlists in one go (TUI: `a` + `enter` + `d` in the browser) and `djacked sync` that only fetches new tracks (2026-12-08)
 - [x] Local estimate of all six DJ features in the analysis when ReccoBeats has no data (Analyzer, grey italic)
-- [ ] Better local features (trained model, e.g. essentia), calibrate on more genres than house (valence/liveness/speechiness unverified on real music); show estimates in the Downloader and write them to tags
-- [ ] Smarter auto cues: real vocal detection (source separation), drop/breakdown detection, loop markers on the intro/outro for mixing
+- [x] Show local feature estimates in the Downloader and write them to tags, marked `DJACKED_FEATURES=estimated` (2026-12-08)
+- [ ] Better local features (trained model, e.g. essentia), calibrate on more genres than house (valence/liveness/speechiness unverified on real music): needs a labelled set of real tracks
+- [x] Smarter auto cues: breakdown / drop detection, 8-bar loops on the intro / outro, harmony-aware downbeat (2026-12-08)
+- [ ] Real vocal detection (source separation, e.g. a small ML model): "Vocal" still means "verse-like part"
 - [x] Write cues into the file tags too (Serato Markers2: mp3/aiff/wav GEOB, flac, m4a) — not yet checked in Serato
-- [ ] Open a cue-tagged file in Serato / Mixxx and check positions + colours
-- [ ] Optional loudness normalization (ReplayGain tags)
-- [ ] Theme setting
+- [ ] Open a cue-tagged file in Serato / Mixxx and check positions + colours (the format is now checked against an independent reader written from the serato-tags notes, tests/test_tags.py)
+- [x] Optional loudness normalization: ReplayGain tags from EBU R128 (`--replaygain`, setting) (2026-12-08)
+- [x] Theme setting: djacked, amber, ocean, contrast (2026-12-08)

@@ -108,17 +108,18 @@ djacked <playlist> [options]        (short for: djacked download <playlist>)
 | Command | What it does |
 |---------|--------------|
 | `download PLAYLIST` | download a playlist URL / URI / ID, or `liked`, into `<out>/<playlist>/` |
+| `sync [PLAYLIST…] [--liked] [--save]` | bring playlists up to date: only tracks not on disk yet are downloaded. No playlist given = the saved sync list (`--save` remembers the given ones), else **every playlist of your library**; `--liked` adds Liked Songs. Files of tracks removed from a playlist are counted, never deleted |
 | `search QUERY [-n 10] [-d 1,3 \| all] [--json]` | search songs on Spotify (no login needed); `-d 1,3` downloads results 1 and 3, `-d all` all of them, into `<out>/Search/` |
-| `analyze [FOLDER] [--no-tags]` | analyse every song in the download folder (or one playlist folder in it): beat grid, key, hot cues, then write `rekordbox.xml` to the export folder. The hot cues are also written into the files (Serato markers) unless `--no-tags` |
+| `analyze [FOLDER] [--no-tags] [--replaygain]` | analyse every song in the download folder (or one playlist folder in it): beat grid, key, hot cues, loops, loudness; then write `rekordbox.xml` and Traktor's `collection.nml` to the export folder and an `.m3u8` into every playlist folder. The hot cues are also written into the files (Serato markers) unless `--no-tags`; `--replaygain` also writes ReplayGain loudness tags |
 | `tui [PLAYLIST]` | open the interactive interface |
 | `login` / `logout` | Spotify account |
 | `list [--json]` | list your playlists |
 
 | Option | Commands | What it does | Default |
 |--------|----------|--------------|---------|
-| `-f, --format FMT` | download, search, tui | `mp3`, `m4a`, `aiff`, `flac`, `wav`, `opus`, `webm` | `mp3` |
-| `-o, --out FOLDER` | download, search, tui | where to save files | `downloads` |
-| `-j, --jobs N` | download, search, tui | parallel downloads (1–8) | `3` |
+| `-f, --format FMT` | download, sync, search, tui | `mp3`, `m4a`, `aiff`, `flac`, `wav`, `opus`, `webm` | `mp3` |
+| `-o, --out FOLDER` | download, sync, search, tui | where to save files | `downloads` |
+| `-j, --jobs N` | download, sync, search, tui | parallel downloads (1–8) | `3` |
 | `--json` | search, list | results as JSON, for scripts | off |
 | `--log [FILE]` | all | write a debug log | `~/.cache/djacked/djacked.log` |
 | `--version` | — | print the version | — |
@@ -141,6 +142,13 @@ djacked analyze
 
 # Only one playlist folder
 djacked analyze downloads/"My Playlist"
+
+# Every playlist of your library, only what's new (log in first)
+djacked sync
+
+# Keep two playlists up to date from now on
+djacked sync https://open.spotify.com/playlist/aaaa https://open.spotify.com/playlist/bbbb --save
+djacked sync          # later: just those two
 
 # Search, then download results 1 and 2 as AIFF
 djacked search fred again delilah -d 1,2 -f aiff
@@ -181,21 +189,25 @@ A **✔** next to a track means it's already on disk.
 | `shift+pgup` `shift+pgdn` `shift+home` `shift+end` | range by a page / to the top or end |
 | `home` `end` (or `g` `G`) | first / last row |
 | `a` | select all / none |
+| `i` | invert the selection |
 | `esc` | clear the selection |
 | `n` | select every track **not on disk** yet |
+| `ctrl+f` | **filter**: words, `bpm:120-128`, `key:8A~`, `new`… (see below) |
 | `c` | select tracks that **mix harmonically** with the one under the cursor (Camelot: same number, or ±1 with the same letter) |
 | `d` | download selected (press again to pause / resume) |
 | `D` | stop the download |
 | `s` / `S` | sort by the next / previous column; or click any column header (again = reverse) |
 | `[` / `]` | ascending ▲ / descending ▼ (every column starts ascending) |
 | `ctrl+s` | back to `#` (playlist) order |
-| `h` | help: every key, grouped |
+| `h` or `?` | help: every key, grouped |
 | `f` / `F` | next / previous format |
-| `j` / `J` | more / fewer parallel downloads |
+| `j` / `J` (or `+` / `-`) | more / fewer parallel downloads |
 | `/` | type or paste a playlist URL |
 | `l` | log in |
 | `=` | settings |
 | `q` | quit (asks first while a download or analysis runs) |
+
+To download **every playlist** at once: in the browser press `a` (select all), `enter` (load them together), then `d`; each goes into its own folder. From the command line, `djacked sync` does the same and only fetches what's new.
 
 ### Tab 2: Analyzer
 
@@ -208,12 +220,12 @@ Lists every song already downloaded to your output folder, so you can prepare th
 | `n` | select every song **not analysed** yet |
 | `c` | select songs that **mix harmonically** with the one under the cursor |
 | `A` | **analyse** songs not analysed yet (if all are, re-analyse them) |
-| `x` | **export** `rekordbox.xml` (analyses first if needed) |
+| `x` | **export** `rekordbox.xml` + `collection.nml` + an `.m3u8` per playlist folder (analyses first if needed) |
 | `p` | **re-pick the source** of the song under the cursor (when the wrong upload was downloaded) |
 | `X` | **remove duplicates**: for songs on disk in more than one format, a pop-up asks which format to keep, then how many files will be deleted (songs without that format are left alone) |
 | `s` `S` `[` `]` `ctrl+s` | sort: next / previous column, ascending, descending, back to `#` order (any header can be clicked too) |
 
-`A` and `x` work on the selected songs, or on all of them when none are selected. The top line shows how many rows are selected (even when they're scrolled out of sight), and the status line always says what an action runs on ("3 selected" or "all 120 songs"). The **hot cues** column shows the sections found: **I**ntro, **V**ocal, **C**horus, **B**ridge, **O**utro.
+`A` and `x` work on the selected songs, or on all of them when none are selected. The top line shows how many rows are selected (even when they're scrolled out of sight), and the status line always says what an action runs on ("3 selected" or "all 120 songs"). The **hot cues** column shows the sections found: **I**ntro, **V**ocal, **C**horus, **B**ridge, brea**K**down, **D**rop, **O**utro. The panel on top also shows the loudness (LUFS) and the intro / outro loops.
 
 ### Tab 3: USB Manager
 
@@ -223,19 +235,44 @@ Look at what's on a USB stick (or any folder) before a gig.
 2. **`enter`** on a drive opens it. The **playlists** tree shows:
    - **★ all songs** on it;
    - its **folders as a tree**, the way they are on the stick (most DJ sticks, and DJACKED's own downloads, use folders as playlists). A folder with only subfolders shows every song below it. `enter` folds / unfolds a folder;
-   - every **M3U / M3U8** playlist (▤), inside the folder where the file is.
+   - every **M3U / M3U8** playlist (▤), inside the folder where the file is;
+   - on a stick exported by rekordbox, **rekordbox's own playlists** (◆) under **◆ rekordbox**, in their folders and in rekordbox's order (read from `PIONEER/rekordbox/export.pdb`).
 3. **`u`** makes the open drive (or the drive under the cursor in the drives list) your **default download and export folder** (it asks first, showing the old and new folders): new downloads and `rekordbox.xml` go straight onto the stick. Change it back in settings (`=`).
 4. Move through the playlists with **`↑↓`**: the songs on the right show title, artist, folder, **BPM, key, Camelot, length, format** and **cues** (✔ = the file has hot cues in its tags, e.g. written by DJACKED's analysis).
 
 5. **`p`** creates a **new playlist**: select songs (`space`, shift+arrows, `c` for harmonic matches…), press `p` and type a name. It's saved as `<name>.m3u8` in the open drive or folder, in the order shown, with paths relative to the playlist (so it still works when the stick gets another drive letter). Nothing selected = every song shown. rekordbox, Serato, VLC and most players open M3U8 files.
 
-Sorting (`s`, `[`, `]`, `ctrl+s`), selection and `c` (harmonic matches) work like in the other tabs.
+6. **`C`** **copies** the selected songs (nothing selected = every song shown, e.g. a whole playlist) to another drive or any folder. They land in the same folders as here (so `downloads/House/…` becomes `STICK/House/…`); songs already there with the same size are skipped; the free space is checked first; a song is only visible on the stick once it's completely copied. Analyses (grid, cues) come along in the stick's `djacked-library.json`, and copying an M3U or rekordbox playlist also writes `<playlist>.m3u8` on the stick (or adds to it).
+7. **`m`** **adds** the selected (or shown) songs to an **existing M3U** on the drive: pick it from the list; songs already in it are skipped and the rest of the file is kept as it was.
 
-> A stick exported by rekordbox keeps its playlists in a database (`PIONEER/rekordbox/export.pdb`) that DJACKED doesn't read yet; its music folders are still listed.
+Sorting (`s`, `[`, `]`, `ctrl+s`), selection, filter (`ctrl+f`) and `c` (harmonic matches) work like in the other tabs.
+
+### Filter (`ctrl+f`, every tab)
+
+Type one line; a row is shown when it matches **every** word:
+
+| word | shows |
+|------|-------|
+| `daft punk` | title, artist, album or playlist containing both words |
+| `bpm:124` · `bpm:120-128` | that BPM (124.0–124.99) / range |
+| `key:8A,9A` · `key:Am` · `key:F#` | those keys (Camelot or musical) |
+| `key:8A~` | keys that **mix** with 8A (7A 8A 9A 8B) |
+| `new` | not on disk yet (Downloader) · not analysed (Analyzer) · no hot cues yet (USB) |
+| `cues` · `nocues` | with / without hot cues |
+
+The top line shows the filter and how many rows match. `d`, `A`, `x`, `C`… then work on what's shown (or on the selection). `ctrl+f` again changes it; an empty line shows everything. A typo like `bpm:fast` is explained in the box and not applied.
+
+### Selection extras
+
+`i` inverts the selection. Selections survive what used to clear them: a playlist refreshed from Spotify (the cached copy shows first), coming back to the Analyzer, `X` (the song stays selected in the format you kept), sorting, filtering and resizing the window (the columns refit to the new width).
+
+### Vim keys (optional)
+
+Settings → **keys** → *vim*: `j`/`k` down/up (with counts: `5j`), `gg`/`G` first/last row (`12G` = row 12), `ctrl+d`/`ctrl+u` half a page, `V` starts a visual range that follows `j`/`k` (`V` or `esc` ends it, the rows stay selected), `/` filter, `gt`/`gT` next/previous tab (digits are counts in vim mode). Their usual jobs move to `+`/`-` (parallel downloads), `?` (help) and `L` (log in), which also work in standard mode.
 
 ### Settings (`=`)
 
-Log in / out, default format, download folder, export folder. Saved in `~/.config/djacked/settings.json` (Windows: `%APPDATA%\djacked\settings.json`) and also used by the command line.
+Log in / out, default format, download folder, export folder, **ReplayGain tags** (off by default), **theme** (`djacked`, `amber`, `ocean`, `contrast` for low-vision / bright rooms; shows after a restart) and **keys** (standard / vim). Saved in `~/.config/djacked/settings.json` (Windows: `%APPDATA%\djacked\settings.json`) and also used by the command line.
 
 ### Copy / paste
 
@@ -263,19 +300,21 @@ or **`A`** in the Analyzer tab.
 
 For each track DJACKED:
 
-1. **Beat grid** — finds the tempo the kick drum follows and places the grid on the kick. Tracks without a steady kick (breakbeat, garage, live drums) follow the detected beats.
-2. **Downbeat** — finds bar 1.
+1. **Beat grid** — finds the tempo the kick drum follows and places the grid on the kick. It doesn't need Spotify's BPM (files from a USB stick or another source get the same grid). Hip-hop, breakbeats and DnB without a four-on-the-floor kick get a steady grid from the whole drum pattern; live recordings with real tempo changes follow the detected beats.
+2. **Downbeat** — finds bar 1 from where the kick/bass is strongest and where the chords change.
 3. **Key** — detects it from the audio when Spotify doesn't provide one.
-4. **Sections** — splits the track into 4-bar phrases and labels them **Intro, Vocal, Chorus, Bridge, Outro**.
-5. **DJ features** — estimates energy, danceability, etc. when the online database has none (shown in grey italic).
+4. **Sections** — splits the track into 4-bar phrases and labels them **Intro, Vocal, Chorus, Bridge, Breakdown** (the drums drop out), **Drop** (the beat comes back after a breakdown), **Outro**.
+5. **DJ features** — estimates energy, danceability, etc. when the online database has none (shown in grey italic, also in the Downloader). They're written into the file tags too, marked `DJACKED_FEATURES=estimated`: they're rough guesses, mostly checked on house music.
 6. **Hot cues** — one per section (A–H, coloured), plus a memory cue at the same spot for CDJs (in the export).
-7. **Cues in the file** — the hot cues are also written into the file's tags as **Serato markers** (mp3, aiff, wav, flac, m4a), so DJ software that reads Serato tags shows them without any import. Analysed before this existed? Press `A` in the Analyzer to analyse again.
+7. **Loops** — an 8-bar loop on the intro and on the outro, for mixing in and out (memory loops in rekordbox, loops in Traktor).
+8. **Loudness** — the EBU R128 loudness (LUFS) and peak; with `--replaygain` (or the setting) also written as ReplayGain tags, which Mixxx, Serato's auto gain and most players can use. The audio itself is never changed.
+9. **Cues in the file** — the hot cues are also written into the file's tags as **Serato markers** (mp3, aiff, wav, flac, m4a), so DJ software that reads Serato tags shows them without any import. Analysed before this existed? Press `A` in the Analyzer to analyse again.
 
 It takes a few seconds per track, 3 at a time. Results are saved in `downloads/djacked-library.json`, so you never analyse the same file twice.
 
 > **Treat cues as a first draft.** Sections are found by sound similarity, not AI: "Vocal" means "verse-like part", not "someone is singing". Check them by ear before a gig.
 
-## 8. Export to rekordbox / DJUCED
+## 8. Export to rekordbox / DJUCED / Traktor / M3U
 
 ```sh
 djacked analyze
@@ -293,6 +332,14 @@ Tracks that are already in your rekordbox collection may keep their old grid and
 **DJUCED 6.3.2+**
 
 Open `rekordbox.xml` from DJUCED's browser, right-click a playlist → *Import*.
+
+**Traktor**
+
+*File → Import Another Collection* → choose `collection.nml` (next to `rekordbox.xml`): tracks come with grid, hot cues, intro/outro loops, key and the playlists in a **djacked** folder. (Written from Traktor's own file format, not yet tested in Traktor itself: tell us how it goes.)
+
+**Serato, VirtualDJ, Engine DJ, any player**
+
+Every playlist folder gets `<playlist>.m3u8` (drag it into Serato's crates, open it in VirtualDJ or VLC). Serato also reads the hot cues straight from the files.
 
 ## 9. How DJACKED finds the audio
 

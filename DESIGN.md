@@ -110,11 +110,13 @@ These were found from screenshots at 200×50 and 120×32 with real data. The bef
 
 ## Known limits / next ideas
 
-- **Column widths are computed when a table is filled**, not on every resize. Revisit the tab or reload the playlist to refit after resizing the terminal.
+- ~~Column widths are computed when a table is filled, not on resize.~~ Fixed (2026-12-08): a resize refills the tables (debounced 0.4 s), keeping selection and cursor.
 - **Selection ranges** (2026-12-07): shift+arrows and mouse drag share one range logic. A range starting on a selected row deselects (mc / Total Commander style), so blocks can be removed without pressing space on every row. The top line shows "N selected · range|deselecting from #X"; the table border only says "esc clears selection" (a border change repaints the whole table, see MEMORY). The cursor on a selected row is bright teal + bold (cursor blue would hide the selection). home/end and g/G go to the first/last row (DataTable's own home/end scroll sideways).
 - **Sorting**: every column sorts. `s` / `S` step to the next / previous column (always ascending first), `[` ascending, `]` descending, `ctrl+s` back to `#` order; clicking any header sorts by it, clicking again reverses. The sorted header shows ▲/▼, unknown values (`-`) always go last, `#` keeps the playlist position. Selection and cursor follow the tracks. Sorting is refused while a job runs (jobs address rows by position).
-- **No filtering** yet ("not on disk", BPM range, key). Next step for big playlists (ROADMAP).
-- **Selection is lost when a cached playlist is refreshed** because Spotify changed it.
+- **Filtering** (2026-12-08): `ctrl+f` opens one input line (words, `bpm:`, `key:` incl. harmonic `~`, `new`, `cues`); the head shows "filter “…” n/total" in the warning colour so a narrowed table is never mistaken for the whole playlist, and the download confirmation says "of the N shown". A malformed term is explained in the dialog instead of silently matching nothing.
+- ~~Selection is lost when a cached playlist is refreshed.~~ Fixed (2026-12-08): kept by Spotify track id; the Analyzer keeps it by file (and by song name across `X`).
+- **Themes** swap the default palette's colours in the CSS and the markup constants at start (restart to see a new one). Colours hard-coded in a few markup strings (white titles, red warnings) stay the same in every theme; `contrast` is meant for bright rooms and low vision (black panels, lighter dim text, stronger cursor/selection).
+- **Vim keys** live in `SelTable.on_key`, which runs before the app's bindings, so `j`/`h`/`l` move instead of changing parallel downloads / opening help / login; `+`/`-`/`?`/`L` do those in both modes, and digits are counts, so tabs are `gt`/`gT` there.
 - ~~Wrong matches can only be fixed by deleting the file.~~ Fixed: Analyzer `p` re-picks the source.
 - **Cover art only shows with Kitty/Sixel graphics**; elsewhere the deck is text only (by design, no block-art fallback).
 - **Colour is never the only signal** (✔/✘ symbols, letters for sections, words in the head), so the UI stays readable for colour-blind users and in 256-colour terminals.

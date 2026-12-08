@@ -6,7 +6,7 @@ uv run djacked --help
 uv run pyflakes src          # must stay clean
 ```
 
-Needs `ffmpeg` on PATH. Python ≥3.12 (textual-image).
+Needs `ffmpeg` on PATH. Python ≥3.12 (textual-image); `.python-version` pins 3.12, the oldest supported and the one the release builds use.
 
 ## Release builds
 
@@ -45,3 +45,15 @@ tapp.run_tui("PL", "out", "opus", None, 1)
 Other tips: point `djacked.util.CACHE` at a temp folder; a fake `download(todo, out, fmt, ctl, jobs, choose)` generator yielding `(pos, name, "ok")` exercises the download UI. Public test playlists: `37i9dQZF1DXcBWIGoYBM5M` (50 tracks), `37i9dQZF1DX4UtSsGT1Sbe` (150).
 
 Agent-shell note: `cd` is aliased to a missing zoxide `z` there; use absolute paths.
+
+## Analysis bench
+
+`uv run python tests/bench_genres.py` (15 s) synthesises house, techno, deep house, hip-hop with swing, pop and DnB tracks with a known tempo, key and bar lines, plus an arranged house track with a breakdown and a drop, and runs `structure()` with the right Spotify BPM, a 4 % wrong one and none. It prints tempo, grid type, key, downbeat and section starts and exits 1 on a wrong tempo or structure. Synthetic audio can't replace real tracks, but it catches regressions in the grid logic fast.
+
+`tests/test_usb.py::test_real_rekordbox_export` checks the export.pdb reader on a real rekordbox export when `DJACKED_PDB_FIXTURE` points at one, e.g. rekordcrate's `data/pdb/num_rows/export.pdb` (MPL-2.0, not copied here):
+
+```sh
+git clone --depth 1 --filter=blob:none --sparse https://github.com/holzhaus/rekordcrate /tmp/rekordcrate
+git -C /tmp/rekordcrate sparse-checkout set data/pdb
+DJACKED_PDB_FIXTURE=/tmp/rekordcrate/data/pdb/num_rows/export.pdb uv run pytest tests/test_usb.py
+```
