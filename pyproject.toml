@@ -1,6 +1,6 @@
 [project]
 name = "djacked"
-version = "0.2.0"
+version = "0.2.1"
 description = "Saves DJs time: downloads Spotify playlists as tagged audio (no Premium), analyses BPM, key, beat grids and hot cues, exports to rekordbox/DJUCED."
 readme = "README.md"
 license = "MIT"

@@ -132,7 +132,7 @@ class AnalyzerTab:
     @work(thread=True)
     def analyse_rows(self, rows, xml, force=False, scope=""):
         """Worker: analyse the given Analyzer rows, update their cells, optionally write rekordbox.xml."""
-        bar, table = self.query_one("#bar", ProgressBar), self.query_one("#atable", SelTable)
+        bar, table = self.query_one("#progress", ProgressBar), self.query_one("#atable", SelTable)
 
         def progress(done, total, label, err):
             self.call_from_thread(bar.update, total=total, progress=done)

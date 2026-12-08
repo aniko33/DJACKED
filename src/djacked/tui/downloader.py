@@ -282,7 +282,7 @@ class DownloaderTab:
     @work(thread=True)
     def grab(self, rows, fmt, ctl):
         """Worker: download the given collection rows and keep their status cells up to date."""
-        table, bar = self.query_one("#tracks", SelTable), self.query_one("#bar", ProgressBar)
+        table, bar = self.query_one("#tracks", SelTable), self.query_one("#progress", ProgressBar)
         todo = [self.tracks[r] for r in rows]
         self.call_from_thread(bar.update, total=len(todo), progress=0)
         failed, done, active = 0, 0, set()

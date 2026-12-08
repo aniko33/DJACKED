@@ -161,7 +161,7 @@ class DjackedApp(DownloaderTab, AnalyzerTab, UsbTab, App):
                         yield Tree("playlists", id="usblists")
                     yield SelTable(id="usbsongs")
         with Horizontal(id="bottom"):
-            yield ProgressBar(id="bar", show_eta=False)
+            yield ProgressBar(id="progress", show_eta=False)
             yield Static(id="status")
         yield Footer()
 
@@ -208,7 +208,7 @@ class DjackedApp(DownloaderTab, AnalyzerTab, UsbTab, App):
 
     def busy(self, on):
         """Progress bar only while a download/analysis runs."""
-        self.query_one("#bar", ProgressBar).set_class(on, "busy")
+        self.query_one("#progress", ProgressBar).set_class(on, "busy")
 
     def head(self):
         """Top line for the active tab: what is loaded/installed, selection, running job, account."""
