@@ -178,3 +178,20 @@ def test_bad_playlist_link_is_a_message_not_a_crash(tmp_path):
             await pilot.pause(0.5)
             assert app.is_running and not app.loading and "track link" in str(app.query_one("#status").render())
     asyncio.run(run())
+
+
+def test_settings_refuses_a_file_as_download_folder(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    (tmp_path / "song.mp3").write_bytes(b"x")
+
+    async def run():
+        app = DjackedApp(None, str(tmp_path), "mp3", None, 1)
+        async with app.run_test(size=(150, 40)) as pilot:
+            await pilot.press("equals_sign")
+            await pilot.pause(0.3)
+            app.screen.query_one("#sout").value = str(tmp_path / "song.mp3")
+            app.screen.query_one("#save").press()
+            await pilot.pause(0.3)
+            assert type(app.screen).__name__ == "SettingsScreen"
+            assert "is a file" in str(app.screen.query_one("#spath").render())
+    asyncio.run(run())

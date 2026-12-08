@@ -6,7 +6,7 @@ import multiprocessing
 import os
 import sys
 import threading
-from concurrent.futures import ProcessPoolExecutor, as_completed
+from concurrent.futures import ProcessPoolExecutor, FIRST_COMPLETED, wait
 from pathlib import Path
 
 import mutagen
@@ -113,7 +113,7 @@ def remove_duplicates(out_root, keys, fmt):
     return gone
 
 
-def analyse_files(entries, out_root, progress=None, force=False, tags=True, replaygain=False):
+def analyse_files(entries, out_root, progress=None, force=False, tags=True, replaygain=False, stop=None):
     """Analyse [(key, track)] files (beat grid + hot cues on Intro/Vocal/Chorus/Bridge/Outro) that aren't analysed
     yet and save them in djacked-library.json. progress(done, total, label, error) is called once at the start
     (done=0, label=None: the total is known) and after each one.
@@ -129,32 +129,36 @@ def analyse_files(entries, out_root, progress=None, force=False, tags=True, repl
         if progress:
             progress(0, len(todo), None, None)
         futures = {ex.submit(analyse, out_root / k, t["bpm"], tags and replaygain): (k, t) for k, t in todo}
-        for i, fut in enumerate(as_completed(futures), 1):
-            k, t = futures[fut]
-            try:
-                done[k], err = fut.result(), None
-                if tags and done[k]["cues"]:
-                    try:  # cues in the file too (Serato markers), for apps that don't import rekordbox.xml
-                        write_cues(out_root / k, done[k]["cues"], done[k].get("loops", []))
-                    except Exception:
-                        log.exception("could not write cues into %s", k)
-                if tags and replaygain:
-                    try:
-                        write_replaygain(out_root / k, done[k].get("loudness"))
-                    except Exception:
-                        log.exception("could not write ReplayGain into %s", k)
-                if tags and not t.get("features") and done[k].get("features"):  # ReccoBeats doesn't know it
-                    try:
-                        write_estimated_features(out_root / k, done[k]["features"])
-                    except Exception:
-                        log.exception("could not write feature estimates into %s", k)
-            except Exception as e:  # unreadable file etc.: exported without grid/cues, retried next time
-                log.exception("analysis failed: %s", k)
-                failed.append(track_label(t))
-                err = str(e)
-            if progress:
-                progress(i, len(todo), track_label(t), err)
-        if tags and replaygain:  # analysed earlier: measure the loudness if that analysis skipped it, write the tags
+        pending, i = set(futures), 0
+        while pending and not (stop is not None and stop.is_set()):  # short waits: quitting doesn't wait for a track
+            finished, pending = wait(pending, timeout=0.3, return_when=FIRST_COMPLETED)
+            for fut in finished:
+                i += 1
+                k, t = futures[fut]
+                try:
+                    done[k], err = fut.result(), None
+                    if tags and done[k]["cues"]:
+                        try:  # cues in the file too (Serato markers), for apps that don't import rekordbox.xml
+                            write_cues(out_root / k, done[k]["cues"], done[k].get("loops", []))
+                        except Exception:
+                            log.exception("could not write cues into %s", k)
+                    if tags and replaygain:
+                        try:
+                            write_replaygain(out_root / k, done[k].get("loudness"))
+                        except Exception:
+                            log.exception("could not write ReplayGain into %s", k)
+                    if tags and not t.get("features") and done[k].get("features"):  # ReccoBeats doesn't know it
+                        try:
+                            write_estimated_features(out_root / k, done[k]["features"])
+                        except Exception:
+                            log.exception("could not write feature estimates into %s", k)
+                except Exception as e:  # unreadable file etc.: exported without grid/cues, retried next time
+                    log.exception("analysis failed: %s", k)
+                    failed.append(track_label(t))
+                    err = str(e)
+                if progress:
+                    progress(i, len(todo), track_label(t), err)
+        if tags and replaygain and not (stop is not None and stop.is_set()):  # analysed earlier: measure the loudness if that analysis skipped it, write the tags
             measured = {}
             for k, _ in entries:
                 if k in done or not (a := (lib.get(k) or {}).get("analysis")):
@@ -175,7 +179,11 @@ def analyse_files(entries, out_root, progress=None, force=False, tags=True, repl
                 for k, loud in measured.items():
                     lib[k]["analysis"]["loudness"] = loud
     finally:  # also on Ctrl+C: keep what was analysed
+        procs = list((getattr(ex, "_processes", None) or {}).values())  # shutdown() forgets them
         ex.shutdown(wait=False, cancel_futures=True)
+        if stop is not None and stop.is_set():  # quitting: don't wait for the track each worker is on
+            for proc in procs:
+                proc.terminate()
         tracks = dict(entries)
 
         def change(lib):

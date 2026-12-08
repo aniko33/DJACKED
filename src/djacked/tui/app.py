@@ -121,6 +121,7 @@ class DjackedApp(DownloaderTab, AnalyzerTab, UsbTab, App):
 
     def __init__(self, source, out, fmt, login, jobs):
         super().__init__()
+        self.stopping = threading.Event()  # set on quit: running analysis stops between tracks
         self.source, self.out = source, out  # playlist given on the command line (or None), output folder
         self.login, self.fmt, self.jobs = login, fmt, jobs
         self.tracks, self.title_, self.library = [], "", []
@@ -561,7 +562,15 @@ class DjackedApp(DownloaderTab, AnalyzerTab, UsbTab, App):
         else:
             self.action_quit()
 
+    def call_from_thread(self, callback, *args, **kwargs):
+        """Like App.call_from_thread, but a no-op once quitting: a worker still running (an analysis finishing its
+        track) would otherwise wait forever on the closed event loop and keep the process from exiting."""
+        if self.stopping.is_set():
+            return None
+        return super().call_from_thread(callback, *args, **kwargs)
+
     def action_quit(self):
+        self.stopping.set()
         if self.ctl:
             self.ctl.stop()  # let yt-dlp abort cleanly; .part files resume next time
         self.exit()

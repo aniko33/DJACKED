@@ -158,7 +158,8 @@ class AnalyzerTab:
         self.call_from_thread(self.say, f"{'exporting' if xml else 'analysing'} {scope}: beat grids & cues…")
         try:
             entries = [self.installed[r][:2] for r in rows]
-            lib, failed = analyse_files(entries, self.out, progress, force, replaygain=bool(settings().get("replaygain")))
+            lib, failed = analyse_files(entries, self.out, progress, force, replaygain=bool(settings().get("replaygain")),
+                                         stop=self.stopping)
             for r in rows:
                 key, t, _ = self.installed[r]
                 self.installed[r] = (key, t, (lib.get(key) or {}).get("analysis"))

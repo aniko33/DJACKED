@@ -1,5 +1,6 @@
 """Pop-up screens: Spotify login, confirmations (quit, big downloads), download chooser, format menu, settings."""
 import threading
+from pathlib import Path
 import webbrowser
 
 from rich.markup import escape
@@ -438,6 +439,13 @@ class SettingsScreen(ModalScreen):
                 self.app.action_login()
         elif bid == "save":
             out = self.query_one("#sout", Input).value.strip() or "downloads"
+            export = self.query_one("#sexport", Input).value.strip()
+            if Path(out).expanduser().exists() and not Path(out).expanduser().is_dir():
+                self.query_one("#spath", Static).update(f"✘ the download folder is a file: {escape(out)}")
+                return
+            if export and Path(export).expanduser().is_dir():
+                self.query_one("#spath", Static).update(f"✘ the rekordbox xml path is a folder: {escape(export)}")
+                return
             self.dismiss({**settings(), "format": self.query_one("#sfmt", Select).value, "out": out,
                           "export": self.query_one("#sexport", Input).value.strip(),
                           "replaygain": self.query_one("#srg", Select).value == "on",

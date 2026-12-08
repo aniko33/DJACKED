@@ -202,3 +202,12 @@ def test_copy_plan_names_fit_fat32(tmp_path):
     plan = copy_plan([src / "Mixes: 2024" / 'Artist - Remix? "Live".mp3', src / "House" / "A - x.mp3"], src, tmp_path / "S")
     assert [d.relative_to(tmp_path / "S").as_posix() for _, d in plan] == ["Mixes_ 2024/Artist - Remix_ _Live_.mp3",
                                                                             "House/A - x.mp3"]
+
+
+def test_copy_goes_on_when_a_source_is_gone(tmp_path):
+    from djacked.usb import copy_songs
+    (tmp_path / "a.mp3").write_bytes(b"a")
+    (tmp_path / "stick").mkdir()
+    events = list(copy_songs([tmp_path / "gone.mp3", tmp_path / "a.mp3"], tmp_path, tmp_path / "stick"))
+    assert events[0][3].startswith("FAILED: not found") and events[1][3] == "copied"
+    assert (tmp_path / "stick" / "a.mp3").exists()

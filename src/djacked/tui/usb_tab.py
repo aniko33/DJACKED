@@ -137,7 +137,7 @@ class UsbTab:
                 self.call_from_thread(self.say, f"copying {done}/{total} to {short(dest)} · {s.name}"
                                       + (f" · ✘ {status[8:]}" if status.startswith("FAILED") else ""))
             msg = (f"copied {counts['copied']} to {short(dest)}" + (f", {counts['same']} were already there" if counts["same"] else "")
-                   + (f", ✘ {counts['failed']} failed" if counts["failed"] else "") + (f" · playlist {name}.m3u8" if name else ""))
+                   + (f", ✘ {counts['failed']} failed" if counts["failed"] else "") + (f" · playlist {escape(safe(name))}.m3u8" if name else ""))
         except Exception as e:  # no space (checked before anything is copied), the drive pulled out, …
             log.exception("copy to %s", dest)
             msg = (f"copy stopped after {sum(counts.values())} songs: {e}" if sum(counts.values())

@@ -374,3 +374,13 @@ def test_playlist_id():
         playlist_id("https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC")
     with pytest.raises(ValueError, match="not a Spotify playlist"):
         playlist_id("daft punk")
+
+
+def test_analysis_stops_when_asked(tmp_path):
+    import threading
+    from djacked.library import analyse_files
+    (tmp_path / "a.mp3").write_bytes(b"not audio")
+    stop = threading.Event()
+    stop.set()
+    lib, failed = analyse_files([("a.mp3", {"bpm": None, "name": "a"})], tmp_path, stop=stop)
+    assert lib["a.mp3"]["analysis"] is None and failed == []
