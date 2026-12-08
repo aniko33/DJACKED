@@ -12,7 +12,7 @@ All in `analysis.py` (no ML, librosa + scipy):
 3. Sections: bar-synchronous chroma + MFCC → agglomerative segmentation, snapped to 4-bar phrases (≥4 bars). Labels: first = Intro, last = Outro, loudest repeating group = Chorus, a one-off at 40–85 % = Bridge, a middle section whose kick/bass drive (<150 Hz flux per bar) is under 35 % of the track's 75th percentile = **Breakdown**, the full-drive section right after a breakdown = **Drop**, the rest = Vocal (verse-like; not voice detection: real vocal detection would need source separation, which is still an idea).
 4. Export grid: a constant grid gives one tempo marker. A dynamic grid goes through `tempo_markers` (piecewise fit over downbeats); if ≥85 % of the track is within 1 % of one tempo, a single constant marker is exported and cues are snapped to it.
 5. Hot cues: first downbeat of each section, at most 8 (first 7 + Outro).
-6. Loops for mixing (`mix_loops`): 8 bars (4 if the part is shorter) from the Intro cue and from the Outro cue, on the exported grid. rekordbox gets them as memory loops (`POSITION_MARK Type="4"` with `End`), Traktor as loops (`CUE_V2 TYPE="5"`).
+6. Loops for mixing (`mix_loops`): 8 bars (4 if the part is shorter) from the Intro cue and from the Outro cue, on the exported grid. rekordbox gets them as memory loops (`POSITION_MARK Type="4"` with `End`), Traktor as loops (`CUE_V2 TYPE="5"`), Serato as saved loops in the Markers2 tag (`LOOP` entries).
 7. Loudness (`loudness`): ffmpeg's EBU R128 filter on the original file: integrated LUFS + true peak, shown in the Analyzer and used for the optional ReplayGain tags (gain = -18 LUFS - integrated).
 
 ## Traktor (collection.nml) and M3U

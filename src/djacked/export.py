@@ -8,20 +8,33 @@ from pathlib import Path, PureWindowsPath
 from .config import PITCHES
 from .library import folder
 from .rekordbox import _x, write_rekordbox
+from .serato import write_crates
 from .tracks import best_key
 from .usb import write_m3u
 from .util import safe
 
 
-def export_all(lib, out_root, xml_path):
-    """Write rekordbox.xml at xml_path, collection.nml beside it and <playlist>/<playlist>.m3u8 under out_root.
-    Returns the written paths."""
+def export_all(lib, out_root, xml_path, serato=False):
+    """Write rekordbox.xml at xml_path, collection.nml beside it and <playlist>/<playlist>.m3u8 under out_root;
+    serato=True also writes a Serato crate per playlist where Serato keeps a library. Returns the written paths."""
     out_root, xml_path = Path(out_root), Path(xml_path)
     xml_path.parent.mkdir(parents=True, exist_ok=True)
     write_rekordbox(lib, out_root, xml_path)
     nml = xml_path.with_name("collection.nml")
     write_nml(lib, out_root, nml)
-    return [xml_path, nml, *write_m3us(lib, out_root)]
+    written = [xml_path, nml, *write_m3us(lib, out_root)]
+    if serato:
+        written += write_crates(playlist_groups(lib, out_root))
+    return written
+
+
+def playlist_groups(lib, out_root):
+    """{playlist folder: [song paths]} for the folders djacked downloaded into (tracks with a Spotify id)."""
+    groups = {}
+    for key, e in sorted(lib.items()):
+        groups.setdefault(folder(key), []).append((Path(out_root) / key, e["track"]))
+    return {(Path(name).name or Path(out_root).resolve().name): [f for f, _ in songs]
+            for name, songs in groups.items() if any(t.get("id") for _, t in songs)}
 
 
 def write_m3us(lib, out_root):

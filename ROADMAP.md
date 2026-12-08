@@ -65,7 +65,9 @@
 - [x] Filter every table (`ctrl+f`): text, BPM range, key / harmonic keys, not on disk / not analysed, cues (2026-12-08)
 - [x] Refit column widths on terminal resize; keep selection across cache refresh (2026-12-08)
 - [x] M3U playlist alongside the files, Traktor (NML) export (2026-12-08)
-- [ ] Native Serato crates (`_Serato_/Subcrates/*.crate`) and Engine DJ database export: skipped for now (where Serato keeps crates for a drive vs the system disk, and whether it accepts tracks not yet in its database, need checking in Serato; Engine DJ's SQLite schema changes between versions). Both import the `.m3u8` playlists meanwhile
+- [x] Serato crates (opt-in: `analyze --serato-crates`, setting, `C` copies): `djacked%%<playlist>.crate` in the `_Serato_` library of the drive the files are on (or `~/Music/_Serato_`), paths drive-relative as serato-tools documents them; only where a `_Serato_` folder exists, Serato's database and other crates untouched; read back by serato-tools in the tests (2026-12-08 night). Hot cues now also carry the intro / outro loops as Serato saved loops
+- [ ] Open the crates in Serato itself: does a crate show tracks Serato hasn't added to its database yet?
+- [ ] Engine DJ database export: Engine DJ's SQLite schema changes between versions; it imports the `.m3u8` playlists meanwhile
 - [x] Download all playlists in one go (TUI: `a` + `enter` + `d` in the browser) and `djacked sync` that only fetches new tracks (2026-12-08)
 - [x] Local estimate of all six DJ features in the analysis when ReccoBeats has no data (Analyzer, grey italic)
 - [x] Show local feature estimates in the Downloader and write them to tags, marked `DJACKED_FEATURES=estimated` (2026-12-08)

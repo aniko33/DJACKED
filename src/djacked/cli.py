@@ -173,7 +173,7 @@ def cli_sync(sources, out, fmt, login, console, data, jobs=3, liked=False, save=
         sys.exit(1)
 
 
-def cli_analyze(folder, console, data, tags=True, replaygain=False):
+def cli_analyze(folder, console, data, tags=True, replaygain=False, serato=False):
     """Analyse every song in a download folder (or one playlist folder in it): beat grid, key, hot cues
     (also written into the files as Serato markers unless tags=False; ReplayGain tags with replaygain=True), then write
     rekordbox.xml + collection.nml to the export folder and an M3U8 into every playlist folder.
@@ -220,9 +220,13 @@ def cli_analyze(folder, console, data, tags=True, replaygain=False):
         table.add_row(escape(track_label(t)), f"{a['bpm']:.1f}" if a and a["bpm"] else "-", best_key(t, a) or "-",
                       cues_text(a))
     data.print(table)
-    written = export_all(lib, root, path)
+    written = export_all(lib, root, path, serato=serato)
+    crates = [w for w in written if w.suffix == ".crate"]
     console.print(f"[bold green]Exported[/] → [cyan]{escape(str(path))}[/] · [cyan]{escape(str(written[1]))}[/] · "
-                  f"{len(written) - 2} M3U8 playlists\n[dim]rekordbox: Preferences › Advanced › Database › "
+                  f"{len([w for w in written if w.suffix == '.m3u8'])} M3U8 playlists"
+                  + (f" · {len(crates)} Serato crates in {escape(str(crates[0].parent))}" if crates else
+                     " · no Serato library (_Serato_ folder) for these files: no crates" if serato else "")
+                  + "\n[dim]rekordbox: Preferences › Advanced › Database › "
                   "rekordbox xml, then the 'rekordbox xml' tree in the browser. DJUCED 6.3.2+: open the rekordbox.xml "
                   "and import the playlists. Traktor: File › Import Another Collection › collection.nml. "
                   "Serato / Engine DJ / VirtualDJ: import the .m3u8 in each playlist folder.[/]")
@@ -358,6 +362,9 @@ Beat grid, key and hot cues (Intro/Vocal/Chorus/Bridge/Outro) for every song in 
 and an .m3u8 playlist into every playlist folder.""")
     p.add_argument("folder", nargs="?", default=out, help=f"download folder, or one playlist folder in it (default: {out})")
     p.add_argument("--no-tags", action="store_true", help="don't write the hot cues into the audio files (Serato markers)")
+    p.add_argument("--serato-crates", action="store_true", default=bool(cfg.get("serato")),
+                   help="also write a Serato crate per playlist (djacked%%%%<playlist>) where Serato keeps a library; "
+                        "close Serato first (default from the settings)")
     p.add_argument("--replaygain", action="store_true", default=bool(cfg.get("replaygain")),
                    help="also write ReplayGain loudness tags (the audio is not changed; default from the settings)")
     p = sub.add_parser("search", parents=[dl, jsonopt, common], formatter_class=raw, epilog=formats,
@@ -400,7 +407,8 @@ def main(argv=None):
     login = None
     try:
         if args.cmd == "analyze":
-            cli_analyze(args.folder, console, data, tags=not args.no_tags, replaygain=args.replaygain)
+            cli_analyze(args.folder, console, data, tags=not args.no_tags, replaygain=args.replaygain,
+                            serato=args.serato_crates)
         elif args.cmd == "logout":
             logout()
             console.print("Logged out.")

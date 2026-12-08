@@ -19,6 +19,7 @@ src/djacked/
 ├── library.py      djacked-library.json, installed songs, parallel analysis, export orchestration
 ├── rekordbox.py    rekordbox.xml writer (also read by DJUCED)
 ├── export.py       export_all(): rekordbox.xml + Traktor collection.nml + an .m3u8 per playlist folder
+├── serato.py       opt-in Serato crates (djacked%%<playlist>.crate) in the drive's / home _Serato_ library
 ├── rekordbox_pdb.py reader for a rekordbox USB export (PIONEER/rekordbox/export.pdb): tracks + playlists
 ├── usb.py          drives, scan() of a stick/folder (+ export.pdb playlists), playlist tree(), read/write/append
 │                   M3U, copy_songs() to a drive, song_info()

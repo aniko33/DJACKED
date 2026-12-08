@@ -272,7 +272,7 @@ Settings → **keys** → *vim*: `j`/`k` down/up (with counts: `5j`), `gg`/`G` f
 
 ### Settings (`=`)
 
-Log in / out, default format, download folder, export folder, **ReplayGain tags** (off by default), **theme** (`djacked`, `amber`, `ocean`, `contrast` for low-vision / bright rooms; shows after a restart) and **keys** (standard / vim). Saved in `~/.config/djacked/settings.json` (Windows: `%APPDATA%\djacked\settings.json`) and also used by the command line.
+Log in / out, default format, download folder, export folder, **ReplayGain tags** (off by default), **Serato crates** (off by default), **theme** (`djacked`, `amber`, `ocean`, `contrast` for low-vision / bright rooms; shows after a restart) and **keys** (standard / vim). Saved in `~/.config/djacked/settings.json` (Windows: `%APPDATA%\djacked\settings.json`) and also used by the command line.
 
 ### Copy / paste
 
@@ -339,7 +339,9 @@ Open `rekordbox.xml` from DJUCED's browser, right-click a playlist → *Import*.
 
 **Serato, VirtualDJ, Engine DJ, any player**
 
-Every playlist folder gets `<playlist>.m3u8` (drag it into Serato's crates, open it in VirtualDJ or VLC). Serato also reads the hot cues straight from the files.
+Every playlist folder gets `<playlist>.m3u8` (drag it into Serato's crates, open it in VirtualDJ or VLC). Serato also reads the hot cues and the intro / outro loops straight from the files.
+
+**Serato crates** (optional): `djacked analyze --serato-crates`, or settings → *serato crates* → on (then `x` and `C` write them too). Each playlist becomes a crate inside a **djacked** crate, in the Serato library of the drive the music is on (`_Serato_` at the top of a USB stick) or in your home library (`Music/_Serato_`). Nothing is written where Serato keeps no library yet, and Serato's database and your other crates are never touched. **Close Serato first**: it saves its library when it quits. (Not yet tried in Serato itself: tell us how it goes.)
 
 ## 9. How DJACKED finds the audio
 

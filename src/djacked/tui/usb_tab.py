@@ -130,7 +130,7 @@ class UsbTab:
         bar = self.query_one("#progress", ProgressBar)
         counts = {"copied": 0, "same": 0, "failed": 0}
         try:
-            for done, total, s, status in copy_songs(paths, src, dest, name, tracks):
+            for done, total, s, status in copy_songs(paths, src, dest, name, tracks, serato=bool(settings().get("serato"))):
                 counts["failed" if status.startswith("FAILED") else status] += 1
                 self.call_from_thread(bar.update, total=total, progress=done)
                 self.call_from_thread(self.say, f"copying {done}/{total} to {short(dest)} · {s.name}"

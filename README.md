@@ -133,7 +133,7 @@ Press **`h`** for the full list of keys. The bottom bar shows only the main ones
 2. **rekordbox:** *Preferences → Advanced → Database → rekordbox xml* → choose `downloads/rekordbox.xml`, then right-click a playlist under *rekordbox xml → djacked* → *Import Playlist*.
    **DJUCED 6.3.2+:** open `rekordbox.xml` in DJUCED's browser → right-click a playlist → *Import*.
    **Traktor:** *File → Import Another Collection* → `collection.nml` (next to `rekordbox.xml`; not yet tested in Traktor itself).
-   **Serato, VirtualDJ, others:** each playlist folder has a `<playlist>.m3u8`; Serato also reads the hot cues from the files.
+   **Serato, VirtualDJ, others:** each playlist folder has a `<playlist>.m3u8`; Serato also reads the hot cues and loops from the files, and with `djacked analyze --serato-crates` (or the setting) gets a **djacked** crate per playlist where it keeps a library (close Serato first).
 
 > Auto hot cues are a smart first draft, not magic: check them by ear before your set.
 

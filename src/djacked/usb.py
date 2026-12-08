@@ -233,10 +233,11 @@ def copy_plan(songs, src_root, dest_root, playlist=None):
     return plan
 
 
-def copy_songs(songs, src_root, dest_root, playlist=None, tracks=None):
+def copy_songs(songs, src_root, dest_root, playlist=None, tracks=None, serato=False):
     """Copy songs to a drive/folder; yields (done, total, source, status) with status 'copied', 'same' (already
     there with the same size) or 'FAILED: why'. Analyses in src_root's djacked-library.json come along, and a
-    playlist name also writes (or extends) dest_root/<playlist>.m3u8 with the copies. Raises OSError up front when
+    playlist name also writes (or extends) dest_root/<playlist>.m3u8 with the copies; serato=True also writes a Serato
+    crate of the copies when the drive has a Serato library. Raises OSError up front when
     the drive lacks the space. tracks: {source path: track dict} for the M3U lines."""
     from .library import library, update_library  # usb is imported by library
     plan = copy_plan(songs, src_root, dest_root, playlist)
@@ -270,6 +271,12 @@ def copy_songs(songs, src_root, dest_root, playlist=None, tracks=None):
             carry[d.relative_to(dest_root).as_posix()] = e
     if carry:
         update_library(dest_root, lambda lib: lib.update(carry))
+    if serato and copied:
+        from .serato import write_crates
+        groups = {}
+        for _, d in copied:  # one crate per playlist; songs from djacked folders keep their folder's name
+            groups.setdefault(playlist or d.parent.name, []).append(d)
+        write_crates(groups)
     if playlist and copied:
         tracks = tracks or {}
         append_m3u(Path(dest_root) / f"{safe(playlist)}.m3u8",

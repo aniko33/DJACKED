@@ -11,7 +11,8 @@
 | `<out>/rekordbox.xml` (or the export folder) | `rekordbox.write_rekordbox` | rekordbox/DJUCED import file |
 | `<out>/collection.nml` (next to rekordbox.xml) | `export.write_nml` | Traktor collection: grid, hot cues, loops, key, playlists |
 | `<out>/<playlist>/<playlist>.m3u8` | `export.write_m3us` | extended M3U per playlist folder, relative paths |
-| `~/.config/djacked/settings.json` | TUI settings (`=`), `sync --save` | `format`, `out`, `export`, `replaygain` (bool), `theme` (djacked/amber/ocean/contrast), `keys` (standard/vim), `sync` (playlist list) |
+| `<drive>/_Serato_/Subcrates/djacked%%<playlist>.crate` (or `~/Music/_Serato_/…`) | `serato.write_crates` | opt-in Serato crate per playlist, drive-relative paths |
+| `~/.config/djacked/settings.json` | TUI settings (`=`), `sync --save` | `format`, `out`, `export`, `replaygain` (bool), `serato` (bool: crates), `theme` (djacked/amber/ocean/contrast), `keys` (standard/vim), `sync` (playlist list) |
 
 Tags djacked writes besides the usual ones: `CAMELOT`, `ENERGY`… (0-100), `SPOTIFY_URL`, `ISRC`; Serato `Markers2` hot cues (unless `--no-tags`); `REPLAYGAIN_TRACK_GAIN`/`_PEAK` (+ `R128_TRACK_GAIN` in Opus) only with `--replaygain` / the setting; for tracks ReccoBeats doesn't know, the local feature estimates plus `DJACKED_FEATURES=estimated`.
 

@@ -399,6 +399,10 @@ class SettingsScreen(ModalScreen):
                 yield Select([("off · leave loudness alone", "off"), ("on · write ReplayGain when analysing", "on")],
                              value="on" if cfg.get("replaygain") else "off", allow_blank=False, id="srg")
             with Horizontal(classes="row"):
+                yield Static("serato crates", classes="label")
+                yield Select([("off", "off"), ("on · a crate per playlist where Serato keeps a library", "on")],
+                             value="on" if cfg.get("serato") else "off", allow_blank=False, id="sserato")
+            with Horizontal(classes="row"):
                 yield Static("theme", classes="label")
                 yield Select([(name, name) for name in THEMES], value=THEME, allow_blank=False, id="stheme")
             with Horizontal(classes="row"):
@@ -437,6 +441,7 @@ class SettingsScreen(ModalScreen):
             self.dismiss({**settings(), "format": self.query_one("#sfmt", Select).value, "out": out,
                           "export": self.query_one("#sexport", Input).value.strip(),
                           "replaygain": self.query_one("#srg", Select).value == "on",
+                          "serato": self.query_one("#sserato", Select).value == "on",
                           "theme": self.query_one("#stheme", Select).value, "keys": self.query_one("#skeys", Select).value})
         else:
             self.dismiss(None)

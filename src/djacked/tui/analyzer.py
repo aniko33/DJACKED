@@ -169,9 +169,10 @@ class AnalyzerTab:
             msg = f"analysed {len(entries) - len(failed)}/{len(entries)} ({scope})"
             if xml:
                 path = xml_path(self.out)
-                written = export_all(lib, Path(self.out), path)
+                written = export_all(lib, Path(self.out), path, serato=bool(settings().get("serato")))
+                crates = sum(w.suffix == ".crate" for w in written)
                 msg = (f"exported {scope} ({len(lib)} tracks) → {short(path)} (rekordbox / DJUCED) + collection.nml (Traktor)"
-                       f" + {len(written) - 2} .m3u8")
+                       f" + {sum(w.suffix == '.m3u8' for w in written)} .m3u8" + (f" + {crates} Serato crates" if crates else ""))
             self.call_from_thread(self.say, msg + (f" · {len(failed)} failed (see --log)" if failed else ""))
             self.call_from_thread(self.render_ainfo, table.cursor_row)
         except Exception as e:
