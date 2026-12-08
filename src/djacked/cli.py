@@ -194,7 +194,9 @@ def cli_analyze(folder, console, data, tags=True, replaygain=False, serato=False
         raise RuntimeError(f"No songs in {folder}.")
     path = xml_path(root)
     console.print(f"{len(entries)} songs in [cyan]{escape(str(root))}[/] · rekordbox.xml → [cyan]{escape(str(path))}[/]\n"
-                  + ("[dim]Hot cues are also written into the files' tags (Serato markers); --no-tags leaves the files alone.[/]"
+                  + ("[dim]Hot cues (Serato markers) and, for songs Spotify's data doesn't cover, estimated DJ features "
+                     "(ENERGY…, marked DJACKED_FEATURES=estimated) are written into the files' tags; --no-tags leaves the "
+                     "files alone.[/]"
                      if tags else "[dim]--no-tags: the audio files are not modified.[/]"))
     with Progress(SpinnerColumn(), TextColumn("[bold blue]{task.description:<44.44}"), BarColumn(), MofNCompleteColumn(),
                   TaskProgressColumn(), TextColumn("•"), TimeElapsedColumn(), TextColumn("•"), TimeRemainingColumn(),
@@ -202,13 +204,13 @@ def cli_analyze(folder, console, data, tags=True, replaygain=False, serato=False
         task = bar.add_task("analysing beats & cues", total=None)
 
         def progress(done, total, label, err):
+            if label is not None and err:  # counted before the bar shows "n failed" (it lagged one behind)
+                failed_.append(label)
             bar.update(task, completed=done, total=total,
                        description="nothing new to analyse" if not total else f"analysing {done}/{total} · {len(failed_)} failed"
                        if failed_ else f"analysing {done}/{total}")
             if label is None:
                 return
-            if err:
-                failed_.append(label)
             width = len(str(total))
             console.print(f"[dim]{done:>{width}}[/] " + (f"[red]✘ fail[/] {escape(label)} [dim]{escape(err)}[/]" if err
                                                           else f"[green]✔ ok  [/] {escape(label)}"))
@@ -222,14 +224,21 @@ def cli_analyze(folder, console, data, tags=True, replaygain=False, serato=False
     data.print(table)
     written = export_all(lib, root, path, serato=serato)
     crates = [w for w in written if w.suffix == ".crate"]
+    m3us = [w for w in written if w.suffix == ".m3u8"]
+    if crates:
+        crate_msg = f" · {len(crates)} Serato crates in {escape(str(crates[0].parent))}"
+    elif serato and not m3us:  # crates and M3U are only for the playlist folders djacked downloaded into
+        crate_msg = " · no Serato crates: no playlist folder downloaded by djacked here"
+    elif serato:
+        crate_msg = " · no Serato crates: no Serato library (_Serato_ folder) for these files"
+    else:
+        crate_msg = ""
     console.print(f"[bold green]Exported[/] → [cyan]{escape(str(path))}[/] · [cyan]{escape(str(written[1]))}[/] · "
-                  f"{len([w for w in written if w.suffix == '.m3u8'])} M3U8 playlists"
-                  + (f" · {len(crates)} Serato crates in {escape(str(crates[0].parent))}" if crates else
-                     " · no Serato library (_Serato_ folder) for these files: no crates" if serato else "")
+                  f"{len(m3us)} M3U8 playlists" + crate_msg
                   + "\n[dim]rekordbox: Preferences › Advanced › Database › "
                   "rekordbox xml, then the 'rekordbox xml' tree in the browser. DJUCED 6.3.2+: open the rekordbox.xml "
-                  "and import the playlists. Traktor: File › Import Another Collection › collection.nml. "
-                  "Serato / Engine DJ / VirtualDJ: import the .m3u8 in each playlist folder.[/]")
+                  "and import the playlists. Traktor: File › Import Another Collection › collection.nml."
+                  + (" Serato / Engine DJ / VirtualDJ: import the .m3u8 in each playlist folder." if m3us else "") + "[/]")
     if failed:
         sys.exit(1)
 

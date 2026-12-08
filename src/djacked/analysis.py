@@ -22,10 +22,22 @@ def quiet_worker():
     os.dup2(devnull, 2)
 
 
+def ffmpeg_audio(args, path):
+    """Run ffmpeg; a file it can't read raises ValueError with ffmpeg's reason ("Invalid data found when processing
+    input"), not the whole command line."""
+    run = subprocess.run(args, capture_output=True)
+    if run.returncode:
+        import re
+        lines = [ln for ln in run.stderr.decode(errors="replace").splitlines() if ln.strip()]
+        # the first line is the specific one ("Failed to read frame size…"); later ones repeat "Invalid argument"
+        reason = re.sub(r"^\[[^\]]*\]\s*", "", lines[0]) if lines else f"ffmpeg exit {run.returncode}"
+        raise ValueError(f"can't read the audio: {reason} (damaged, empty or not an audio file?)")
+    return run
+
+
 def decode(path):
     """Any audio file -> mono float32 at AUDIO_SR, resampled by ffmpeg (half the memory of 44.1 kHz stereo)."""
-    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-f", "f32le", "-ac", "1", "-ar", str(AUDIO_SR), "-"],
-                         check=True, capture_output=True).stdout
+    raw = ffmpeg_audio(["ffmpeg", "-v", "error", "-i", str(path), "-f", "f32le", "-ac", "1", "-ar", str(AUDIO_SR), "-"], path).stdout
     return np.frombuffer(raw, dtype=np.float32)
 
 
@@ -33,8 +45,8 @@ def decode_measured(path):
     """decode(path) and the EBU R128 loudness of the original file in the same ffmpeg run: the ebur128 filter sees the
     file's own channels and rate, the analysis gets mono AUDIO_SR after it. A separate loudness pass decoded every
     file twice (+45 % analysis time). Returns (samples, {"lufs", "peak" (sample peak, linear)} or None)."""
-    run = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-v", "info", "-i", str(path), "-af", "ebur128=peak=sample",
-                          "-f", "f32le", "-ac", "1", "-ar", str(AUDIO_SR), "-"], check=True, capture_output=True)
+    run = ffmpeg_audio(["ffmpeg", "-hide_banner", "-nostats", "-v", "info", "-i", str(path), "-af", "ebur128=peak=sample",
+                        "-f", "f32le", "-ac", "1", "-ar", str(AUDIO_SR), "-"], path)
     return np.frombuffer(run.stdout, dtype=np.float32), parse_loudness(run.stderr.decode(errors="replace"))
 
 

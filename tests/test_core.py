@@ -349,3 +349,16 @@ def test_waltz_loops():
     bar = 60 * 3 / 150
     loops = mix_loops([[0.0, "Intro"]], [(0, 4 * bar, "Intro")], [[0.0, 150.0]], [], 60, beats=3)
     assert loops == [[0.0, round(4 * bar, 3), "Intro loop"]]
+
+
+def test_unreadable_audio_says_why(tmp_path):
+    import pytest
+    from djacked.analysis import analyse
+    bad = tmp_path / "x.mp3"
+    bad.write_bytes(b"ID3\x03\x00\x00\x00\x00\x00\x00" + b"junk" * 100)
+    with pytest.raises(ValueError, match="can't read the audio") as e:
+        analyse(bad)
+    assert "ffmpeg" not in str(e.value) and "-ar" not in str(e.value)  # a reason, not the command line
+    (tmp_path / "e.flac").write_bytes(b"")
+    with pytest.raises(ValueError, match="can't read the audio"):
+        analyse(tmp_path / "e.flac", measure_loudness=True)
