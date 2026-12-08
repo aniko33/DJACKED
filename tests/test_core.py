@@ -270,3 +270,36 @@ def test_grid_for_hip_hop_and_dnb():
     assert not s["dynamic"] and abs(s["bpm"] - 92) < 0.05
     s = _structure(174.0, "dnb", 174.0)  # was 172.27 BPM, dynamic
     assert not s["dynamic"] and abs(s["bpm"] - 174) < 0.05
+
+
+def test_downbeat_from_harmony_when_the_kick_is_flat():
+    from djacked.analysis import downbeat_phase
+    beats, frames = 64, np.arange(64) * 20
+    chroma = np.zeros((12, beats * 20))
+    for b in range(beats):  # a new chord every 4 beats, starting on beat 2 of the grid
+        bar = (b - 2) // 4
+        chroma[[(bar * 5) % 12, (bar * 5 + 4) % 12], b * 20:(b + 1) * 20] = 1
+    assert downbeat_phase(np.ones(beats), chroma, frames) == 2  # four-on-the-floor: harmony decides
+    kick = np.ones(beats)
+    kick[1::4] = 3  # a strong bass hit on beat 1 of the grid, flat chords: the kick decides
+    assert downbeat_phase(kick, np.ones((12, beats * 20)), frames) == 1
+
+
+def test_breakdown_drop_and_mix_loops():
+    import sys
+    sys.path.insert(0, "tests")
+    from bench_genres import structured
+    from djacked.analysis import structure
+    s, bar = structure(structured(), 124.0), 240 / 124
+    found = [(round(a / bar), lab) for a, _, lab in s["sections"]]
+    for part in [(0, "Intro"), (24, "Breakdown"), (32, "Drop"), (48, "Outro")]:
+        assert part in found
+
+
+def test_mix_loops():
+    from djacked.analysis import mix_loops
+    bar = 240 / 120
+    sections = [(0, 6 * bar, "Intro"), (6 * bar, 40 * bar, "Chorus"), (40 * bar, 45 * bar, "Outro")]
+    cues = [[0.1, "Intro"], [6 * bar + 0.1, "Chorus"], [40 * bar + 0.1, "Outro"]]
+    loops = mix_loops(cues, sections, [[0.1, 120.0]], [], 45 * bar)
+    assert loops == [[0.1, round(0.1 + 4 * bar, 3), "Intro loop"], [round(40 * bar + 0.1, 3), round(44 * bar + 0.1, 3), "Outro loop"]]

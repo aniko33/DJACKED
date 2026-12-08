@@ -39,8 +39,9 @@ FEATURES = [("energy", "nrg"), ("danceability", "dnc"), ("valence", "val"),
 
 AUDIO_SR = 22050  # analysis rate: plenty for beats/keys, half the memory of 44.1 kHz
 # hot cue colour + one-letter tag (collection column) per section
-SECTION_COLORS = {"Intro": "#5f87af", "Vocal": "#5fd7af", "Chorus": "#ff9f43", "Bridge": "#af87ff", "Outro": "#5f87af"}
-SECTION_TAGS = {"Intro": "I", "Vocal": "V", "Chorus": "C", "Bridge": "B", "Outro": "O"}
+SECTION_COLORS = {"Intro": "#5f87af", "Vocal": "#5fd7af", "Chorus": "#ff9f43", "Bridge": "#af87ff",
+                  "Breakdown": "#87afd7", "Drop": "#ff5f5f", "Outro": "#5f87af"}
+SECTION_TAGS = {"Intro": "I", "Vocal": "V", "Chorus": "C", "Bridge": "B", "Breakdown": "K", "Drop": "D", "Outro": "O"}
 
 
 LIBRARY = "djacked-library.json"  # in the output folder: every exported track + its analysis (re-export is instant)

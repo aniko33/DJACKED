@@ -228,22 +228,23 @@ def structure(y, bpm_hint=None):
         head = np.arange(filled[0] - period, 0, -period)[::-1]
         tail = np.arange(filled[-1] + period, dur, period)
         grid, dynamic = np.concatenate([head, filled, tail]), True
-    # downbeat = the beat phase (of 4) where the kick/bass hits hardest
+    # downbeat = the beat phase (of 4) where the kick/bass hits hardest and the harmony changes most
     # a snapped grid sits on the attack, up to 3 frames after the STFT envelope's peak; tracked beats sit on the peak
+    chroma = librosa.feature.chroma_stft(S=S ** 2, sr=sr, tuning=0.0)  # tuning=None runs piptrack: numba segfault
     early = kick if dynamic else np.maximum.reduce([np.roll(kick, s) for s in range(4)])
-    at = early[np.clip(librosa.time_to_frames(grid, sr=sr, hop_length=hop), 0, len(kick) - 1)]
-    phase = int(np.argmax([at[p::4].sum() for p in range(4)]))
+    frames = np.clip(librosa.time_to_frames(grid, sr=sr, hop_length=hop), 0, len(kick) - 1)
+    phase = downbeat_phase(early[frames], chroma, frames)
     downbeats = grid[phase::4]
     # sections: bar-synchronous timbre+harmony, agglomerative segmentation
     def z(m):
         return (m - m.mean(1, keepdims=True)) / (m.std(1, keepdims=True) + 1e-9)
-    chroma = librosa.feature.chroma_stft(S=S ** 2, sr=sr, tuning=0.0)  # tuning=None runs piptrack: numba segfault
     feats = np.vstack([z(chroma), z(librosa.feature.mfcc(y=y, sr=sr, n_mfcc=13, hop_length=hop))])
     rms = librosa.feature.rms(S=S)[0]
     bar_frames = librosa.time_to_frames(downbeats, sr=sr, hop_length=hop)
     bar_frames = bar_frames[bar_frames < feats.shape[1]]
     F = librosa.util.sync(feats, bar_frames, aggregate=np.median)
     E = librosa.util.sync(rms[None], bar_frames, aggregate=np.mean)[0]
+    K = librosa.util.sync(kick[None], bar_frames, aggregate=np.mean)[0]  # kick/bass drive per bar
     starts = np.concatenate([[0.0], downbeats[:len(bar_frames)]])  # column i starts at starts[i]
     nb = F.shape[1]
     bounds = librosa.segment.agglomerative(F, int(np.clip(nb // 8, 3, 12)))
@@ -254,6 +255,7 @@ def structure(y, bpm_hint=None):
     segs = list(zip(cols, cols[1:] + [nb]))
     seg_f = np.stack([F[:, a:b].mean(1) for a, b in segs])
     seg_e = np.array([E[a:b].mean() for a, b in segs])
+    seg_k = np.array([K[a:b].mean() for a, b in segs])
     groups = (fcluster(linkage(seg_f, "average", metric="cosine"), t=max(2, round(len(segs) * 0.6)), criterion="maxclust")
               if len(segs) >= 3 else np.arange(len(segs)))
     labels = ["Vocal"] * len(segs)
@@ -272,6 +274,13 @@ def structure(y, bpm_hint=None):
             and 0.4 <= starts[segs[i][0]] / dur <= 0.85]
     if once:  # bridge = a one-off section in the second half
         labels[once[-1]] = "Bridge"
+    if len(mid) and len(segs) >= 3:  # breakdown = the drums drop out mid-track; drop = the full beat coming back
+        ref = np.percentile(seg_k[list(mid)], 75)
+        for i in mid:
+            if seg_k[i] < 0.35 * ref:
+                labels[i] = "Breakdown"
+            elif i > 0 and labels[i - 1] == "Breakdown" and seg_k[i] >= 0.7 * ref:
+                labels[i] = "Drop"
     if len(segs) >= 3:
         labels[0], labels[-1] = "Intro", "Outro"
     sections = []
@@ -283,6 +292,22 @@ def structure(y, bpm_hint=None):
             sections.append((t0, t1, lab))
     return {"bpm": float(60 / period), "grid": grid, "downbeats": downbeats, "sections": sections, "dynamic": dynamic,
             "key": (key := detect_key(chroma)), "features": estimate_features(y, S, sr, hop, 60 / period, key)}
+
+
+def downbeat_phase(kick_at, chroma, frames):
+    """Which beat of 4 is the one: the phase with the most kick/bass AND the most harmonic change (chords and bass
+    notes change on the one). Each score counts as its excess over the 4-phase mean, so a four-on-the-floor kick
+    (the same on every beat: the old kick-only choice was a coin toss, 2 beats off on most house tracks) leaves the
+    choice to the harmony, while a bass hit on the one still wins over a flat chord sequence."""
+    beat_chroma = np.stack([chroma[:, a:b].mean(1) if b > a else chroma[:, min(a, chroma.shape[1] - 1)]
+                            for a, b in zip(frames, list(frames[1:]) + [chroma.shape[1]])], 1)
+    unit = beat_chroma / (np.linalg.norm(beat_chroma, axis=0, keepdims=True) + 1e-9)
+    change = np.concatenate([[0.0], 1 - (unit[:, 1:] * unit[:, :-1]).sum(0)])  # novelty entering each beat
+    score = np.zeros(4)
+    for x in (np.asarray(kick_at, float), change):
+        per = np.array([x[p::4].mean() if len(x[p::4]) else 0 for p in range(4)])
+        score += per / (per.mean() + 1e-9) - 1
+    return int(np.argmax(score))
 
 
 def tempo_markers(downbeats, tol=0.03):
@@ -336,4 +361,27 @@ def analyse(path, bpm_hint=None):
             cues.append([round(start, 3), lab])
     if len(cues) > 8:  # 8 hot cue pads: keep the first 7 and always the Outro
         cues = cues[:7] + cues[-1:]
-    return {"bpm": bpm, "tempo": tempo, "cues": cues, **info}
+    return {"bpm": bpm, "tempo": tempo, "cues": cues, "loops": mix_loops(cues, s["sections"], tempo, db, info["duration"]),
+            **info}
+
+
+def mix_loops(cues, sections, tempo, downbeats, dur):
+    """Loops for mixing in and out: 8 bars (4 if the part is shorter) from the Intro cue and from the Outro cue.
+    [[start, end, name]] in seconds, on the exported grid (one tempo) or on the tracked downbeats."""
+    out = []
+    ends = {lab: b for a, b, lab in sections}
+    for start, lab in cues:
+        if lab not in ("Intro", "Outro"):
+            continue
+        room = (ends.get(lab, dur) if lab == "Intro" else dur) - start
+        if len(tempo) == 1:
+            bar = 240 / tempo[0][1]
+            n = 8 if room >= 8 * bar - 0.05 else 4 if room >= 4 * bar - 0.05 else 0
+            end = start + n * bar
+        else:
+            i = next((i for i, d in enumerate(downbeats) if d >= start - 0.05), None)
+            n = next((n for n in (8, 4) if i is not None and i + n < len(downbeats) and downbeats[i + n] - start <= room + 0.05), 0)
+            end = downbeats[i + n] if n else start
+        if n:
+            out.append([round(start, 3), round(end, 3), f"{lab} loop"])
+    return out

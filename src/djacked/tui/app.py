@@ -118,6 +118,7 @@ class DjackedApp(DownloaderTab, AnalyzerTab, UsbTab, App):
         self.login, self.fmt, self.jobs = login, fmt, jobs
         self.tracks, self.title_, self.library = [], "", []
         self.on_disk = set()  # id() of collection tracks whose file exists
+        self.estimates = {}  # id() of downloaded tracks without ReccoBeats data -> their analysis (local feature estimates)
         self.loading, self.ctl, self.exporting = False, None, False
         self.lib = {}  # djacked-library.json: analysis (grid + cues) per downloaded file
         self.fetch_gen = 0  # bumped per playlist load; a slower, older load must not overwrite a newer one

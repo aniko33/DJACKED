@@ -109,8 +109,12 @@ class AnalyzerTab:
         else:
             grid = f"[{DIM}]not analysed · A analyse[/]"
         legend = "  ".join(f"[b {SECTION_COLORS[lab]}]{tag}[/] [{DIM}]{lab.lower()}[/]" for lab, tag in SECTION_TAGS.items())
+        loud = (a or {}).get("loudness") or {}
+        loud = f"   [{DIM}]LOUD[/] [b]{loud['lufs']:.1f}[/] LUFS" if loud.get("lufs") is not None else ""
+        loops = "  ".join(f"{lab.split()[0].lower()} {mmss(s0)}–{mmss(s1)}" for s0, s1, lab in (a or {}).get("loops", []))
         info.update(f"[b #ffffff]{escape(t['name'])}[/]  [#9e9e9e]{escape(', '.join(t['artists']))}[/]  [{DIM}]{escape(key)}[/]\n"
-                    f"[{DIM}]GRID[/] {grid}   [{DIM}]KEY[/] [b]{best_key(t, a) or '-'}[/]\n\n"
+                    f"[{DIM}]GRID[/] {grid}   [{DIM}]KEY[/] [b]{best_key(t, a) or '-'}[/]{loud}"
+                    + (f"   [{DIM}]LOOPS[/] {loops}" if loops else "") + "\n\n"
                     f"[{DIM}]CUES[/] " + (cues_text(a) if a else f"[{DIM}]-[/]") + "\n"
                     f"[{DIM}]hot cue letters:[/] {legend}")
 

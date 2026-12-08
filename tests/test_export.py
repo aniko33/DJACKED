@@ -66,3 +66,13 @@ def test_replaygain(tmp_path, fmt, codec):
     if fmt == "opus":
         assert vals["R128_TRACK_GAIN"] == str(round(-13.5 * 256))
     assert not write_replaygain(f, None)
+
+
+def test_estimated_features_are_marked(tmp_path):
+    from djacked.tags import write_estimated_features
+    f = tmp_path / "t.flac"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=d=1", str(f)], check=True)
+    assert write_estimated_features(f, {"energy": 0.734, "valence": None})
+    m = mutagen.File(f)
+    assert m["ENERGY"] == ["73"] and m["DJACKED_FEATURES"] == ["estimated"] and "VALENCE" not in m
+    assert not write_estimated_features(f, {})

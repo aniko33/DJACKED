@@ -13,7 +13,7 @@ def _x(s):
 
 
 def write_rekordbox(lib, out_root, path):
-    """rekordbox XML: collection with beat grid (TEMPO) + hot cues and matching memory cues (POSITION_MARK),
+    """rekordbox XML: collection with beat grid (TEMPO) + hot cues and matching memory cues (POSITION_MARK), memory loops,
     one playlist per source playlist inside a 'djacked' folder."""
     root = ET.Element("DJ_PLAYLISTS", Version="1.0.0")
     ET.SubElement(root, "PRODUCT", Name="djacked", Version="1.0", Company="")
@@ -34,6 +34,8 @@ def write_rekordbox(lib, out_root, path):
             ET.SubElement(tr, "POSITION_MARK", Name=lab, Type="0", Start=f"{start:.3f}", Num=str(n),
                           Red=str(int(c[1:3], 16)), Green=str(int(c[3:5], 16)), Blue=str(int(c[5:7], 16)))
             ET.SubElement(tr, "POSITION_MARK", Name=lab, Type="0", Start=f"{start:.3f}", Num="-1")  # memory cue (CDJ)
+        for start, end, lab in a.get("loops", []):  # memory loops (Type 4) for mixing in / out
+            ET.SubElement(tr, "POSITION_MARK", Name=lab, Type="4", Start=f"{start:.3f}", End=f"{end:.3f}", Num="-1")
         playlists.setdefault(t.get("playlist") or "djacked", []).append(i)
     top = ET.SubElement(ET.SubElement(root, "PLAYLISTS"), "NODE", Type="0", Name="ROOT", Count="1")
     folder = ET.SubElement(top, "NODE", Type="0", Name="djacked", Count=str(len(playlists)))

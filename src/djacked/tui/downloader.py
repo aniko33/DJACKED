@@ -14,13 +14,14 @@ from textual_image.widget import Image as CoverImage
 from ..config import FEATURES, FORMATS
 from ..download import download
 from ..features import add_features
+from ..library import library
 from ..logs import log
 from ..spotify import load, my_playlists, playlist_id
 from ..tracks import track_file
 from ..util import Control, Stopped, cache_get, cache_put, mmss, safe, short
 from .screens import ConfirmScreen
 from .sorting import sort_rows
-from .theme import DIM, STATUS, cam_cell, meter, pct
+from .theme import DIM, STATUS, cam_cell, feat_cell, meter
 from .widgets import GRAPHICS, SelTable
 
 
@@ -175,10 +176,24 @@ class DownloaderTab:
         self.title_, self.order, self.multi = title, tracks, multi
         # kept beside the tracks, not in them: they're also the cached copy
         self.on_disk = {id(t) for t in tracks if track_file(self.out, t)}
+        self.estimates = self.local_estimates(tracks)
         self.fill_tracks()
         self.head()
         self.say(self.idle_message())
         self.query_one("#tracks", SelTable).focus()
+
+    def local_estimates(self, tracks):
+        """{id(track): analysis} for downloaded tracks without ReccoBeats features: their local feature estimates
+        (from the Analyzer) fill the energy/danceability… columns, grey italic like there."""
+        missing = [t for t in tracks if id(t) in self.on_disk and not t["features"]]
+        if not missing:
+            return {}
+        lib, out = library(self.out), Path(self.out)
+        found = {}
+        for t in missing:
+            if (f := track_file(out, t)) and (a := (lib.get(f.relative_to(out).as_posix()) or {}).get("analysis")):
+                found[id(t)] = a
+        return found
 
     def fill_tracks(self, keep=(), cursor=None):
         """(Re)build the collection rows in the current sort; keep = tracks to leave selected, cursor = track to land on."""
@@ -190,10 +205,10 @@ class DownloaderTab:
         table = self.query_one("#tracks", SelTable)
         table.reset()
         for i, t in enumerate(self.tracks):
-            f = t["features"]
             cells = [str(pos[id(t)] + 1), STATUS["ok"] if id(t) in self.on_disk else "", t["name"], ", ".join(t["artists"])]
             table.add_row(*cells, *([t["playlist"]] if self.multi else []), str(round(t["bpm"])) if t["bpm"] else "-",
-                          t["key"] or "-", cam_cell(t), mmss(t["duration"]), *(pct(f.get(k)) for k, _ in FEATURES), key=str(i))
+                          t["key"] or "-", cam_cell(t), mmss(t["duration"]),
+                          *(feat_cell(t, self.estimates.get(id(t)), k) for k, _ in FEATURES), key=str(i))
         table.border_title = f"collection · {self.title_} · ✔ {len(self.on_disk)}/{len(self.tracks)} on disk"
         self.restore(table, [i for i, t in enumerate(self.tracks) if id(t) in keep],
                      next((i for i, t in enumerate(self.tracks) if t is cursor), None))
@@ -209,6 +224,8 @@ class DownloaderTab:
             info.update(f"\n[{DIM}]no playlist loaded · pick one in the browser (enter) or paste a link (/)[/]")
             return
         f = t["features"]
+        est = not f and ((self.estimates.get(id(t)) or {}).get("features") or {})
+        f = f or est or {}
         cam = f"[{t['camelot_color']}]{t['camelot']}[/]" if t["camelot_color"] else (t["camelot"] or "-")
         album = " · ".join(x for x in (escape(t["album"]), t["date"][:4]) if x)
         lines = [
@@ -220,6 +237,8 @@ class DownloaderTab:
         if any(f.get(k) is not None for k, _ in FEATURES):
             for (k1, _), (k2, _) in zip(FEATURES[:3], FEATURES[3:]):
                 lines.append(f"{meter(k1, f.get(k1))}     {meter(k2, f.get(k2))}")
+            if est:
+                lines[-1] += f"   [{DIM}]est. (local analysis)[/]"
         else:  # a block of empty meters said nothing; one line says why
             lines.append(f"[{DIM}]no energy/danceability data for this track (ReccoBeats doesn't know it)[/]")
         info.update("\n".join(lines))

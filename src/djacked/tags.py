@@ -157,16 +157,10 @@ def write_cues(path, cues):
 RG_REF, R128_REF = -18.0, -23.0  # ReplayGain 2 reference; Opus' own R128_TRACK_GAIN is relative to -23 LUFS
 
 
-def write_replaygain(path, loud):
-    """REPLAYGAIN_TRACK_GAIN / _PEAK from analysis["loudness"] ({"lufs", "peak"}); Opus also gets R128_TRACK_GAIN.
-    The audio itself is never changed. Returns False for formats without tags (webm) or no measurement."""
-    if not loud or loud.get("lufs") is None:
-        return False
+def write_extra(path, vals):
+    """Set custom text tags {NAME: value} without touching the others: ID3 TXXX (mp3/wav/aiff), iTunes freeform
+    atoms (m4a, lower-case names like other apps use), Vorbis comments (flac/opus). False for webm (no tag writer)."""
     fmt = str(path).rsplit(".", 1)[-1].lower()
-    gain = f"{RG_REF - loud['lufs']:+.2f} dB"
-    vals = {"REPLAYGAIN_TRACK_GAIN": gain}
-    if loud.get("peak") is not None:
-        vals["REPLAYGAIN_TRACK_PEAK"] = f"{loud['peak']:.6f}"
     if fmt in ("mp3", "wav", "aiff"):
         audio = None
         if fmt == "mp3":
@@ -193,9 +187,28 @@ def write_replaygain(path, loud):
         audio = FLAC(path) if fmt == "flac" else OggOpus(path)
         for k, v in vals.items():
             audio[k] = [v]
-        if fmt == "opus":  # Q7.8 fixed point, what opus decoders apply
-            audio["R128_TRACK_GAIN"] = [str(round((R128_REF - loud["lufs"]) * 256))]
         audio.save()
     else:
         return False
     return True
+
+
+def write_replaygain(path, loud):
+    """REPLAYGAIN_TRACK_GAIN / _PEAK from analysis["loudness"] ({"lufs", "peak"}); Opus also gets R128_TRACK_GAIN
+    (Q7.8 fixed point, what Opus decoders apply). The audio itself is never changed.
+    Returns False for formats without tags (webm) or no measurement."""
+    if not loud or loud.get("lufs") is None:
+        return False
+    vals = {"REPLAYGAIN_TRACK_GAIN": f"{RG_REF - loud['lufs']:+.2f} dB"}
+    if loud.get("peak") is not None:
+        vals["REPLAYGAIN_TRACK_PEAK"] = f"{loud['peak']:.6f}"
+    if str(path).lower().endswith(".opus"):
+        vals["R128_TRACK_GAIN"] = str(round((R128_REF - loud["lufs"]) * 256))
+    return write_extra(path, vals)
+
+
+def write_estimated_features(path, feats):
+    """The analysis' local DJ feature estimates (0..1) as 0-100 tags, for tracks ReccoBeats doesn't know, marked
+    DJACKED_FEATURES=estimated: they are rough (see docs/analysis.md), unlike ReccoBeats' values."""
+    vals = {k.upper(): str(round(feats[k] * 100)) for k, _ in FEATURES if feats.get(k) is not None}
+    return bool(vals) and write_extra(path, {**vals, "DJACKED_FEATURES": "estimated"})

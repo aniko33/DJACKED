@@ -63,6 +63,31 @@ def track(bpm, pattern, bars=48, sparse_intro=True, swing=0.0, seed=0):
     return (y / np.abs(y).max() * 0.9).astype(np.float32)
 
 
+def structured(bpm=124.0, seed=1):
+    """House with a real arrangement, 8-bar parts: intro (sparse kick) | main | main | breakdown (no drums,
+    pads) | drop (full + lead) | drop | outro. Ground truth for the labels: see STRUCTURE."""
+    beat = 60 / bpm
+    parts = ["intro", "main", "main", "breakdown", "drop", "drop", "outro"]
+    y = np.zeros(int(SR * (len(parts) * 8 * 4 * beat + 1)))
+    for b in range(len(parts) * 8):
+        t0, part = b * 4 * beat, parts[b // 8]
+        put(y, tone(A_MINOR[b % 4], 4 * beat, 0.3 if part == "breakdown" else 0.18), t0)
+        if part == "breakdown":
+            continue
+        for h in range(4) if part != "intro" or b % 2 == 0 else ():
+            put(y, kick(), t0 + h * beat)
+        if part in ("main", "drop"):
+            for e in range(4):
+                put(y, noise(0.04, 0.12, 90, seed + e), t0 + e * beat + beat / 2)
+        if part == "drop":
+            for e in range(8):
+                put(y, tone(A_MINOR[b % 4] * 2, beat / 2, 0.15), t0 + e * beat / 2)
+    return (y / np.abs(y).max() * 0.9).astype(np.float32)
+
+
+STRUCTURE = [(0, "Intro"), (24, "Breakdown"), (32, "Drop"), (48, "Outro")]  # (bar, label) that must be found
+
+
 CASES = [  # name, bpm, pattern, swing
     ("house 124 (sparse intro/outro)", 124.0, "four", 0.0),
     ("techno 132", 132.0, "four", 0.0),
@@ -80,16 +105,27 @@ def octave_ok(found, bpm):
 if __name__ == "__main__":
     sys.path.insert(0, "src")
     from djacked.analysis import structure
-    bad = 0
+    bad = bad_db = 0
     for name, bpm, pattern, swing in CASES:
         y = track(bpm, pattern, swing=swing)
         for label, hint in (("right hint", bpm), ("hint -4%", round(bpm * 0.96, 1)), ("no hint", None)):
             s = structure(y, hint)
             ok = octave_ok(s["bpm"] or 0, bpm)
+            bar = 240 / bpm  # bars start at 0 s: the first downbeat must sit on a bar line
+            off = (s["downbeats"][0] % bar) if len(s["downbeats"]) else bar / 2
+            db_ok = min(off, bar - off) < 0.07
+            bad_db += not db_ok
             key = s["key"] == (9, 0) or s["key"] == (0, 1)  # A minor (or its relative C major)
             bad += not ok
             print(f"{name:<32} {label:<10} bpm {s['bpm'] or 0:7.2f} {'ok ' if ok else 'BAD'} "
-                  f"{'dynamic ' if s['dynamic'] else 'constant'} key {'ok' if key else s['key']}  "
+                  f"{'dynamic ' if s['dynamic'] else 'constant'} key {'ok' if key else s['key']} "
+                  f"downbeat {'ok ' if db_ok else f'{off:.2f}s'} "
                   f"cues {' '.join(f'{lab[0]}{t:.0f}' for t, _, lab in s['sections'])}")
-    print(f"\n{bad} wrong tempos")
+    s = structure(structured(), 124.0)
+    bar = 240 / 124
+    found = [(round(a / bar), lab) for a, _, lab in s["sections"]]
+    miss = [x for x in STRUCTURE if x not in found]
+    print(f"structured house: {found}  missing {miss or 'nothing'}")
+    bad += bool(miss)
+    print(f"\n{bad} wrong tempos / structures, {bad_db} downbeats off the bar line")
     sys.exit(1 if bad else 0)
