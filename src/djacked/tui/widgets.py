@@ -4,11 +4,21 @@ from rich.style import Style
 from textual.binding import Binding
 from textual.message import Message
 from textual.widgets import DataTable
-from textual_image.renderable import Image as AutoRenderable
-from textual_image.renderable.sixel import Image as SixelRenderable
-from textual_image.renderable.tgp import Image as TGPRenderable
-
+from .. import logs  # noqa: F401  (silences textual_image's probe warnings before it is imported)
 from .theme import CURSOR_SELECTED, SELECTED
+
+# Cover art only where the terminal has a real image protocol (Kitty/Sixel); no block-art fallback. Importing
+# textual_image probes the terminal; a terminal that reports a 0x0 size made that probe divide by zero and the
+# whole TUI fail to start: no cover art then, rather than no app.
+try:
+    from textual_image.renderable import Image as AutoRenderable
+    from textual_image.renderable.sixel import Image as SixelRenderable
+    from textual_image.renderable.tgp import Image as TGPRenderable
+    from textual_image.widget import Image as CoverImage  # must be imported before the app starts (terminal probe)
+    GRAPHICS = AutoRenderable in (TGPRenderable, SixelRenderable)
+except Exception as e:
+    logs.log.warning("no cover art: the terminal graphics probe failed (%s: %s)", type(e).__name__, e)
+    CoverImage, GRAPHICS = None, False
 
 
 class SelTable(DataTable):
@@ -249,6 +259,3 @@ class SelTable(DataTable):
         elif event.ctrl:
             self.toggle(row)
 
-
-# Cover art only where the terminal has a real image protocol (Kitty/Sixel); no block-art fallback.
-GRAPHICS = AutoRenderable in (TGPRenderable, SixelRenderable)

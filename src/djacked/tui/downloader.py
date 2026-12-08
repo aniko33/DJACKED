@@ -9,7 +9,6 @@ from rich.markup import escape
 from rich.text import Text
 from textual import work
 from textual.widgets import Input, ProgressBar, Static
-from textual_image.widget import Image as CoverImage
 
 from ..config import FEATURES, FORMATS
 from ..download import download
@@ -22,7 +21,7 @@ from ..util import Control, Stopped, cache_get, cache_put, mmss, safe, short
 from .screens import ConfirmScreen
 from .sorting import matches, sort_rows
 from .theme import DIM, STATUS, cam_cell, feat_cell, meter
-from .widgets import GRAPHICS, SelTable
+from .widgets import GRAPHICS, CoverImage, SelTable
 
 
 class DownloaderTab:

@@ -12,7 +12,6 @@ from textual.app import App
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
 from textual.widgets import Footer, Input, ProgressBar, Static, TabbedContent, TabPane, Tree
-from textual_image.widget import Image as CoverImage  # must be imported before the app starts (terminal probe)
 
 from ..config import FEATURES
 from ..logs import log
@@ -24,7 +23,7 @@ from .screens import ChooseScreen, FilterScreen, FormatMenu, HelpScreen, LoginSc
 from .sorting import camelot_match, parse_filter, sort_value
 from .theme import DIM, themed_css
 from .usb_tab import UsbTab
-from .widgets import GRAPHICS, SelTable
+from .widgets import GRAPHICS, CoverImage, SelTable
 
 
 SPOTIFY_LINK = re.compile(r"open\.spotify\.com/.*playlist/|spotify:playlist:|^liked$", re.I)
