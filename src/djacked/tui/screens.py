@@ -241,6 +241,7 @@ HELP = [  # (section, [(keys, what)]); keep in step with the BINDINGS in app.py 
                     ("d", "download selected · again = pause"), ("D", "stop the download"),
                     ("f · F", "next · previous format"), ("j · J  + · -", "more · fewer parallel downloads")]),
     ("usb manager", [("enter", "open the drive under the cursor"), ("/", "open any folder by path"),
+                     ("C", "copy selected / shown songs to a drive"), ("m", "add them to an M3U playlist here"),
                      ("r", "look for drives again"), ("u", "use it as download + export folder"), ("↑↓ playlists", "show that playlist's songs"),
                      ("enter playlists", "fold / unfold a folder"), ("p", "new M3U from the selected songs")]),
     ("analyzer", [("↑↓ playlists", "show only that playlist's songs"), ("A", "analyse: grid, key, hot cues"),
@@ -280,6 +281,31 @@ class HelpScreen(ModalScreen):
 
 def plural(n, word):
     return f"{n} {word}{'' if n == 1 else 's'}"
+
+
+class PickScreen(ModalScreen):
+    """A short list to pick from (target drive, playlist…). Dismisses with the picked option's id, or None."""
+    BINDINGS = [Binding("escape", "dismiss(None)", "cancel")]
+
+    def __init__(self, title, head, options):
+        super().__init__()
+        self.title_, self.head, self.options = title, head, options  # options: [(id, markup label)]
+
+    def compose(self):
+        opts = [Option(Text.from_markup(self.head), disabled=True)]
+        opts += [Option(Text.from_markup(label), id=oid) for oid, label in self.options]
+        opts.append(Option(Text.from_markup(f"[{DIM}]✘ cancel[/]"), id="cancel"))
+        yield OptionList(*opts, id="pick")
+
+    def on_mount(self):
+        box = self.query_one("#pick", OptionList)
+        box.border_title = self.title_
+        box.highlighted = 1
+        box.focus()
+
+    def on_option_list_option_selected(self, event):
+        event.stop()
+        self.dismiss(None if event.option.id == "cancel" else event.option.id)
 
 
 class DupesScreen(ModalScreen):

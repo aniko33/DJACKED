@@ -50,6 +50,8 @@ class DjackedApp(DownloaderTab, AnalyzerTab, UsbTab, App):
         Binding("r", "usb_rescan", "rescan"),
         Binding("u", "usb_default", "use as default folder"),
         Binding("p", "usb_playlist", "new playlist"),
+        Binding("C", "usb_copy", "copy to drive"),
+        Binding("m", "usb_add_m3u", "add to playlist", show=False),
         Binding("A", "analyse", "analyse"),
         Binding("x", "export", "export xml"),
         Binding("s", "sort(1)", "sort"),
@@ -81,7 +83,7 @@ class DjackedApp(DownloaderTab, AnalyzerTab, UsbTab, App):
 
     DOWNLOADER = {"download", "stop", "cycle_format", "jobs", "login", "focus_source", "select_new"}
     ANALYZER = {"analyse", "export", "repick", "dedupe", "select_unanalysed"}
-    USB = {"focus_usbpath", "usb_rescan", "usb_default", "usb_playlist"}
+    USB = {"focus_usbpath", "usb_rescan", "usb_default", "usb_playlist", "usb_copy", "usb_add_m3u"}
 
     def check_action(self, action, parameters):
         """Each tab only shows (and runs) its own keys; stop only while downloading, login only as a guest."""
@@ -142,6 +144,8 @@ class DjackedApp(DownloaderTab, AnalyzerTab, UsbTab, App):
         self.drive_rows, self.usb_root, self.usb_lists, self.usb_songs, self.usb_order = [], None, [], [], []
         self.usb_nlists = 0  # real playlists on the drive (usb_lists also holds folder-tree nodes)
         self.usb_meta, self.usb_an, self.usb_gen = {}, {}, 0  # song_info per path (tags are slow on USB sticks); stale-worker guard
+        self.usb_shown = 0  # index in usb_lists of the playlist whose songs are shown
+        self.copying = False  # a copy to a drive is running
 
     def compose(self):
         yield Static(id="head")
@@ -518,7 +522,7 @@ class DjackedApp(DownloaderTab, AnalyzerTab, UsbTab, App):
         if isinstance(w, Input) and w.selected_text and not w.password:
             self.copy(w.selected_text)
             return
-        self.push_screen(QuitScreen(bool(self.ctl or self.exporting)), lambda quit_: self.action_quit() if quit_ else None)
+        self.push_screen(QuitScreen(bool(self.ctl or self.exporting or self.copying)), lambda quit_: self.action_quit() if quit_ else None)
 
     def on_paste(self, event):  # inputs handle (and stop) their own pastes
         self.paste(event.text)
@@ -550,7 +554,7 @@ class DjackedApp(DownloaderTab, AnalyzerTab, UsbTab, App):
 
     def action_ask_quit(self):
         """q: quit at once when idle; ask first while a download or analysis would be cut off."""
-        if self.ctl or self.exporting:
+        if self.ctl or self.exporting or self.copying:
             self.push_screen(QuitScreen(True), lambda quit_: self.action_quit() if quit_ else None)
         else:
             self.action_quit()

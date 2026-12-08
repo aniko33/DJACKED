@@ -34,6 +34,12 @@ FilterScreen { align: center middle; background: #000000 60%; }
 #ferror { height: 1; margin-bottom: 1; }
 
 
+/* PickScreen */
+PickScreen { align: center middle; background: #000000 60%; }
+#pick { width: 80; max-width: 95%; height: auto; max-height: 24; background: #141414; border: solid $dj-accent; padding: 0 1; }
+#pick > .option-list--option-highlighted { background: #1d3b53; color: #ffffff; text-style: none; }
+
+
 /* QuitScreen */
 QuitScreen { align: center middle; background: #000000 60%; }
 #quitbox { width: 60; height: auto; padding: 1 2; background: #141414; border: solid #ff5f5f; }

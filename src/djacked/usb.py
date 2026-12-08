@@ -5,6 +5,7 @@ djacked's own downloads folder is). rekordbox's own USB export database (PIONEER
 import os
 import re
 import shutil
+import struct
 import string
 import sys
 from pathlib import Path
@@ -15,6 +16,9 @@ import mutagen
 
 from .config import CAMELOT, FORMATS, PITCHES
 from .library import track_from_file
+from .logs import log
+from .rekordbox_pdb import pdb_playlists
+from .util import safe
 
 AUDIO = {f".{x}" for x in FORMATS} | {".ogg", ".aac", ".alac", ".aif"}
 SKIP = {"PIONEER", "System Volume Information", "$RECYCLE.BIN", "Engine Library", "_Serato_", "Serato"}
@@ -71,9 +75,13 @@ def read_m3u(path):
     return songs
 
 
+REKORDBOX_NODE = "◆ rekordbox"  # tree folder for the playlists of a rekordbox USB export (export.pdb)
+
+
 def scan(root):
-    """Playlists under root: ([(name, [song paths], folder or M3U path)], rekordbox export found).
-    First entry = every song (path None)."""
+    """Playlists under root: ([(name, [song paths], folder, M3U path or rekordbox tree path)], rekordbox export
+    found). First entry = every song (path None). rekordbox playlists sit under root/'◆ rekordbox'/<folders>
+    (a path that doesn't exist on disk: it only places them in the tree)."""
     root = Path(root)
     folders, m3us = {}, []
     for dirpath, dirnames, filenames in os.walk(root):
@@ -90,6 +98,12 @@ def scan(root):
                 m3us.append(f)
     lists = [(f"▤ {m.stem}", read_m3u(m), m) for m in m3us]
     lists += [(str(d.relative_to(root)) if d != root else "(top folder)", songs, d) for d, songs in folders.items()]
+    try:
+        for folders, name, songs in pdb_playlists(root):  # rekordbox's own playlists (their files are in Contents/)
+            parts = [p.replace("/", "-") or "_" for p in (*folders, name)]
+            lists.append((f"◆ {parts[-1]}", songs, root.joinpath(REKORDBOX_NODE, *parts)))
+    except (OSError, ValueError, struct.error) as e:
+        log.warning("can't read the rekordbox export on %s: %s", root, e)
     every = sorted({s for _, songs, _ in lists for s in songs})
     return [("★ all songs", every, None)] + lists, (root / "PIONEER" / "rekordbox" / "export.pdb").exists()
 
@@ -176,3 +190,87 @@ def song_info(path):
     except Exception:  # unreadable tags: the file name is enough
         pass
     return t
+
+
+def append_m3u(path, songs):
+    """Add [(song path, track dict)] to an existing M3U/M3U8, skipping songs already in it; the rest of the file is
+    kept as it is. Extended playlists get #EXTINF lines, plain ones only paths. Returns how many were added."""
+    path = Path(path)
+    text = path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
+    have = {p.resolve() for p in read_m3u(path)} if text else set()
+    extended = text.lstrip("﻿").startswith("#EXTM3U") or not text
+    lines = [] if text else ["#EXTM3U"]
+    added = 0
+    for f, t in songs:
+        if Path(f).resolve() in have:
+            continue
+        try:
+            rel = Path(os.path.relpath(f, path.parent)).as_posix()
+        except ValueError:  # another drive on Windows
+            rel = str(f)
+        if extended:
+            lines.append(f"#EXTINF:{round(t.get('duration') or 0)},{', '.join(t.get('artists') or [])} - {t.get('name', '')}")
+        lines.append(rel)
+        have.add(Path(f).resolve())
+        added += 1
+    if lines and added or not text:
+        sep = "" if not text or text.endswith("\n") else "\n"
+        path.write_text(text + sep + "\n".join(lines) + "\n", encoding="utf-8")
+    return added
+
+
+def copy_plan(songs, src_root, dest_root, playlist=None):
+    """[(source, destination)]: the same place under dest_root as under src_root (djacked's <playlist>/ folders
+    stay as they are), else dest_root/<playlist>/<file> for songs from elsewhere (M3U entries, other drives)."""
+    src_root, dest_root, plan = Path(src_root), Path(dest_root), []
+    for s in songs:
+        s = Path(s)
+        try:
+            rel = s.resolve().relative_to(src_root.resolve())
+        except ValueError:
+            rel = Path(safe(playlist or "djacked")) / s.name
+        plan.append((s, dest_root / rel))
+    return plan
+
+
+def copy_songs(songs, src_root, dest_root, playlist=None, tracks=None):
+    """Copy songs to a drive/folder; yields (done, total, source, status) with status 'copied', 'same' (already
+    there with the same size) or 'FAILED: why'. Analyses in src_root's djacked-library.json come along, and a
+    playlist name also writes (or extends) dest_root/<playlist>.m3u8 with the copies. Raises OSError up front when
+    the drive lacks the space. tracks: {source path: track dict} for the M3U lines."""
+    from .library import library, update_library  # usb is imported by library
+    plan = copy_plan(songs, src_root, dest_root, playlist)
+    todo = [(s, d) for s, d in plan if not (d.exists() and d.stat().st_size == s.stat().st_size)]
+    need = sum(s.stat().st_size for s, _ in todo)
+    if need and need > shutil.disk_usage(dest_root).free:
+        raise OSError(f"not enough space on {dest_root}: {need / 1e9:.2f} GB needed, "
+                      f"{shutil.disk_usage(dest_root).free / 1e9:.2f} GB free")
+    src_lib, copied = library(src_root) if (Path(src_root) / "djacked-library.json").exists() else {}, []
+    for i, (s, d) in enumerate(plan, 1):
+        try:
+            if (s, d) in todo:
+                d.parent.mkdir(parents=True, exist_ok=True)
+                tmp = d.with_name(d.name + ".part")
+                shutil.copy2(s, tmp)
+                tmp.replace(d)  # never a half-copied song on the stick
+                status = "copied"
+            else:
+                status = "same"
+            copied.append((s, d))
+        except OSError as e:
+            status = f"FAILED: {e}"
+        yield i, len(plan), s, status
+    carry = {}
+    for s, d in copied:
+        try:
+            e = src_lib.get(s.resolve().relative_to(Path(src_root).resolve()).as_posix())
+        except ValueError:
+            e = None
+        if e:
+            carry[d.relative_to(dest_root).as_posix()] = e
+    if carry:
+        update_library(dest_root, lambda lib: lib.update(carry))
+    if playlist and copied:
+        tracks = tracks or {}
+        append_m3u(Path(dest_root) / f"{safe(playlist)}.m3u8",
+                   [(d, tracks.get(str(s)) or track_from_file(d)) for s, d in copied])

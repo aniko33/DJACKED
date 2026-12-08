@@ -115,3 +115,41 @@ def test_refresh_keeps_selection_and_resize_refits(tmp_path):
         assert table.columns["title"].width > before
         assert {app.tracks[r]["id"] for r in table.selected} == {"id1", "id2"}
     run_app(tmp_path, body, size=(130, 40))
+
+
+def test_usb_copy_and_add_to_m3u(tmp_path):
+    """USB tab: C copies the shown songs to a folder (with the playlist), m adds them to an M3U found there."""
+    from unittest import mock
+    from djacked.tui import usb_tab
+    src, stick = tmp_path / "dl", tmp_path / "stick"
+    (src / "House").mkdir(parents=True)
+    stick.mkdir()
+    for n in ("A - x.mp3", "B - y.mp3"):
+        (src / "House" / n).write_bytes(b"a" * 50)
+    (src / "set.m3u8").write_text("#EXTM3U\n")
+
+    async def run():
+        app = DjackedApp(None, str(src), "mp3", None, 1)
+        with mock.patch.object(usb_tab, "drives", return_value=[]):
+            async with app.run_test(size=(160, 40)) as pilot:
+                await pilot.press("3")
+                app.open_usb(src)
+                await pilot.pause(1.0)
+                assert len(app.usb_songs) == 2
+                app.action_usb_copy()
+                await pilot.pause(0.3)
+                await pilot.press("enter")  # "another folder…" (no drives plugged in)
+                await pilot.pause(0.3)
+                for ch in str(stick):
+                    await pilot.press(ch)
+                await pilot.press("enter")
+                await pilot.pause(1.0)
+                assert sorted(p.relative_to(stick).as_posix() for p in stick.rglob("*.mp3")) == ["House/A - x.mp3", "House/B - y.mp3"]
+                assert "copied 2" in str(app.query_one("#status").render())
+                app.action_usb_add_m3u()
+                await pilot.pause(0.3)
+                await pilot.press("enter")  # the only M3U: set.m3u8
+                await pilot.pause(1.0)
+                assert [ln for ln in (src / "set.m3u8").read_text().splitlines() if not ln.startswith("#")] == [
+                    "House/A - x.mp3", "House/B - y.mp3"]
+    asyncio.run(run())
