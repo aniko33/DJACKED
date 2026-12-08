@@ -225,7 +225,7 @@ Lists every song already downloaded to your output folder, so you can prepare th
 | `X` | **remove duplicates**: for songs on disk in more than one format, a pop-up asks which format to keep, then how many files will be deleted (songs without that format are left alone) |
 | `s` `S` `[` `]` `ctrl+s` | sort: next / previous column, ascending, descending, back to `#` order (any header can be clicked too) |
 
-`A` and `x` work on the selected songs, or on all of them when none are selected. The top line shows how many rows are selected (even when they're scrolled out of sight), and the status line always says what an action runs on ("3 selected" or "all 120 songs"). The **hot cues** column shows the sections found: **I**ntro, **V**ocal, **C**horus, **B**ridge, brea**K**down, **D**rop, **O**utro. The panel on top also shows the loudness (LUFS) and the intro / outro loops.
+`A` and `x` work on the selected songs, or on all of them when none are selected. The top line shows how many rows are selected (even when they're scrolled out of sight), and the status line always says what an action runs on ("3 selected" or "all 120 songs"). The **hot cues** column shows the sections found: **I**ntro, **V**ocal, **C**horus, **B**ridge, brea**K**down, **D**rop, **O**utro. The panel on top also shows the intro / outro loops, and the loudness (LUFS) when ReplayGain is on.
 
 ### Tab 3: USB Manager
 
@@ -307,7 +307,7 @@ For each track DJACKED:
 5. **DJ features** — estimates energy, danceability, etc. when the online database has none (shown in grey italic, also in the Downloader). They're written into the file tags too, marked `DJACKED_FEATURES=estimated`: they're rough guesses, mostly checked on house music.
 6. **Hot cues** — one per section (A–H, coloured), plus a memory cue at the same spot for CDJs (in the export).
 7. **Loops** — an 8-bar loop on the intro and on the outro, for mixing in and out (memory loops in rekordbox, loops in Traktor).
-8. **Loudness** — the EBU R128 loudness (LUFS) and peak; with `--replaygain` (or the setting) also written as ReplayGain tags, which Mixxx, Serato's auto gain and most players can use. The audio itself is never changed.
+8. **Loudness** — with `--replaygain` (or the setting) the EBU R128 loudness (LUFS) and peak are measured, shown in the Analyzer and written as ReplayGain tags, which Mixxx, Serato's auto gain and most players can use. The audio itself is never changed. (Off by default: it makes the analysis ~30 % slower. Turning it on later only measures, it doesn't analyse again.)
 9. **Cues in the file** — the hot cues are also written into the file's tags as **Serato markers** (mp3, aiff, wav, flac, m4a), so DJ software that reads Serato tags shows them without any import. Analysed before this existed? Press `A` in the Analyzer to analyse again.
 
 It takes a few seconds per track, 3 at a time. Results are saved in `downloads/djacked-library.json`, so you never analyse the same file twice.

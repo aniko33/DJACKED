@@ -365,9 +365,10 @@ def tempo_markers(downbeats, tol=0.03):
     return out
 
 
-def analyse(path, bpm_hint=None):
+def analyse(path, bpm_hint=None, measure_loudness=False):
     """Beat grid + auto hot cues (one per section, on its first downbeat) for DJ software. Runs in a worker process."""
-    y, loud = decode_measured(path)
+    # loudness only when asked (ReplayGain on): measuring it costs ~0.2 s a track, +26-34 % analysis time
+    y, loud = decode_measured(path) if measure_loudness else (decode(path), None)
     if not len(y) or np.abs(y).max() < 1e-3:  # below -60 dB: an empty/broken file, not a quiet song
         raise ValueError("the file is silent (no audio in it)")
     s = structure(y, bpm_hint)

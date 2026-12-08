@@ -31,7 +31,7 @@ downloads/
 - 🎵 **Any playlist, any length** — public playlists without an account; your private playlists and **Liked Songs** with a free account
 - 🏷️ **DJ tags** — BPM, key, Camelot, energy, danceability, valence… written into every file, with cover art
 - 💾 **7 formats** — MP3 320k, M4A, AIFF, FLAC, WAV, Opus, WebM
-- 🥁 **Analysis** — beat grid on the kick (with or without Spotify's BPM; hip-hop and DnB too), key detection, hot cues on Intro / Vocal / Chorus / Bridge / Breakdown / Drop / Outro, 8-bar loops on intro and outro, loudness; cues also written into the file (Serato markers)
+- 🥁 **Analysis** — beat grid on the kick (with or without Spotify's BPM; hip-hop and DnB too), key detection, hot cues on Intro / Vocal / Chorus / Bridge / Breakdown / Drop / Outro, 8-bar loops on intro and outro, loudness (ReplayGain); cues also written into the file (Serato markers)
 - 🎯 **Accurate matching** — official audio from YouTube Music first (by ISRC when known), then YouTube and SoundCloud
 - 💽 **USB Manager** — browse the playlists and songs on a USB stick or any folder (rekordbox exports included), with BPM, key and cues; copy songs and playlists onto the stick, build and extend M3U playlists
 - 🎛️ **Export** — `rekordbox.xml` (rekordbox, DJUCED) and `collection.nml` (Traktor) with grid, hot cues, loops and playlists, plus an `.m3u8` per playlist; optional ReplayGain tags

@@ -11,7 +11,7 @@ from pathlib import Path
 
 import mutagen
 
-from .analysis import VERSION, analyse, quiet_worker
+from .analysis import VERSION, analyse, loudness, quiet_worker
 from .config import FORMATS, LIBRARY
 from .logs import log
 from .tags import write_cues, write_estimated_features, write_replaygain
@@ -128,7 +128,7 @@ def analyse_files(entries, out_root, progress=None, force=False, tags=True, repl
     try:
         if progress:
             progress(0, len(todo), None, None)
-        futures = {ex.submit(analyse, out_root / k, t["bpm"]): (k, t) for k, t in todo}
+        futures = {ex.submit(analyse, out_root / k, t["bpm"], tags and replaygain): (k, t) for k, t in todo}
         for i, fut in enumerate(as_completed(futures), 1):
             k, t = futures[fut]
             try:
@@ -154,13 +154,26 @@ def analyse_files(entries, out_root, progress=None, force=False, tags=True, repl
                 err = str(e)
             if progress:
                 progress(i, len(todo), track_label(t), err)
-        if tags and replaygain:  # analysed earlier: their loudness is known, only the tags are missing
+        if tags and replaygain:  # analysed earlier: measure the loudness if that analysis skipped it, write the tags
+            measured = {}
             for k, _ in entries:
-                if k not in done and (a := (lib.get(k) or {}).get("analysis")) and a.get("loudness"):
-                    try:
-                        write_replaygain(out_root / k, a["loudness"])
-                    except Exception:
-                        log.exception("could not write ReplayGain into %s", k)
+                if k in done or not (a := (lib.get(k) or {}).get("analysis")):
+                    continue
+                try:
+                    loud = a.get("loudness") or loudness(out_root / k)
+                    if loud and not a.get("loudness"):
+                        measured[k] = loud
+                    write_replaygain(out_root / k, loud)
+                except Exception:
+                    log.exception("could not write ReplayGain into %s", k)
+            if measured:  # keep them, so the Analyzer shows LUFS and the next run doesn't measure again
+                def keep(lib_):
+                    for k, loud in measured.items():
+                        if (lib_.get(k) or {}).get("analysis"):
+                            lib_[k]["analysis"]["loudness"] = loud
+                update_library(out_root, keep)
+                for k, loud in measured.items():
+                    lib[k]["analysis"]["loudness"] = loud
     finally:  # also on Ctrl+C: keep what was analysed
         ex.shutdown(wait=False, cancel_futures=True)
         tracks = dict(entries)

@@ -112,3 +112,21 @@ def test_independent_readers(tmp_path):
     assert entry.musical_key.value_attribute == 21 and round(entry.tempo.bpm) == 124
     assert [(q.name, q.type, q.hotcue) for q in entry.cue_v2] == [
         ("AutoGrid", 4, -1), ("Intro", 0, 0), ("Chorus", 0, 1), ("Intro loop", 5, -1)]
+
+
+def test_replaygain_later_measures_without_reanalysing(tmp_path):
+    """Analysed with ReplayGain off (no loudness measured, faster), then on: the tags come without a new analysis."""
+    import json
+    from unittest import mock
+    from djacked import library as L
+    f = tmp_path / "PL" / "A - x.flac"
+    f.parent.mkdir()
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=d=2", str(f)], check=True)
+    a = {**A, "version": L.VERSION, "loudness": None}
+    (tmp_path / "djacked-library.json").write_text(json.dumps({"PL/A - x.flac": {"track": T, "analysis": a}}))
+    with mock.patch.object(L, "analyse", side_effect=AssertionError("must not re-analyse")):
+        lib, failed = L.analyse_files([("PL/A - x.flac", T)], tmp_path, replaygain=True)
+    assert not failed and lib["PL/A - x.flac"]["analysis"]["loudness"]["lufs"] < 0
+    assert mutagen.File(f)["REPLAYGAIN_TRACK_GAIN"][0].endswith(" dB")
+    saved = json.loads((tmp_path / "djacked-library.json").read_text())
+    assert saved["PL/A - x.flac"]["analysis"]["loudness"]  # kept for the Analyzer and the next run
