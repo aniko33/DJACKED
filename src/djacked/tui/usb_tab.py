@@ -7,6 +7,7 @@ from textual import work
 from textual.widgets import Input, ProgressBar, Tree
 
 from ..library import library
+from ..logs import log
 from ..tracks import best_key
 from ..usb import append_m3u, copy_songs, drives, scan, song_info, tree, write_m3u
 from ..util import mmss, safe, settings, short
@@ -137,10 +138,13 @@ class UsbTab:
                                       + (f" · ✘ {status[8:]}" if status.startswith("FAILED") else ""))
             msg = (f"copied {counts['copied']} to {short(dest)}" + (f", {counts['same']} were already there" if counts["same"] else "")
                    + (f", ✘ {counts['failed']} failed" if counts["failed"] else "") + (f" · playlist {name}.m3u8" if name else ""))
-        except OSError as e:
-            msg = f"copy not started: {e}"
-        self.copying = False
-        self.call_from_thread(self.busy, False)
+        except Exception as e:  # no space (checked before anything is copied), the drive pulled out, …
+            log.exception("copy to %s", dest)
+            msg = (f"copy stopped after {sum(counts.values())} songs: {e}" if sum(counts.values())
+                   else f"copy not started: {e}")
+        finally:
+            self.copying = False  # never leave the app 'busy' after a crash in the copy
+            self.call_from_thread(self.busy, False)
         self.call_from_thread(self.say, msg)
 
     def action_usb_add_m3u(self):
