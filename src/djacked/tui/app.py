@@ -52,7 +52,7 @@ class DjackedApp(DownloaderTab, AnalyzerTab, UsbTab, App):
         Binding("C", "usb_copy", "copy to drive"),
         Binding("m", "usb_add_m3u", "add to playlist", show=False),
         Binding("A", "analyse", "analyse"),
-        Binding("x", "export", "export xml"),
+        Binding("x", "export", "export"),
         Binding("s", "sort(1)", "sort"),
         Binding("f", "cycle_format(1)", "format"),
         Binding("l", "login", "login"),
