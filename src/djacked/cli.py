@@ -11,14 +11,14 @@ from rich.markup import escape
 from .config import CACHE, FORMATS, LIBRARY
 from .download import download
 from .features import add_features
-from .library import analyse_files, installed
+from .library import analyse_files, installed, library
 from .library import folder as folder_of
 from .login_page import start_login_server
 from .logs import log, setup_log
 from .export import export_all
 from .spotify import load, login_valid, logout, my_playlists, search, session
-from .tracks import best_key, track_label
-from .util import cues_text, mmss, safe, settings, xml_path
+from .tracks import best_key, track_base, track_file, track_label
+from .util import cues_text, mmss, safe, save_settings, settings, xml_path
 
 
 def cli_login(console):
@@ -62,8 +62,9 @@ def run_cli(source, out, fmt, login, console, jobs=3):
     cli_download(name, tracks, out, fmt, console, jobs)
 
 
-def cli_download(name, tracks, out, fmt, console, jobs=3):
-    """Download tracks into <out>/<name>/ with a progress bar; exits 1 if any failed, 130 on Ctrl+C."""
+def cli_download(name, tracks, out, fmt, console, jobs=3, exit_on_fail=True):
+    """Download tracks into <out>/<name>/ with a progress bar; exits 1 if any failed (exit_on_fail), 130 on Ctrl+C.
+    Returns the failed [(label, reason)]."""
     from rich.panel import Panel
     from rich.progress import BarColumn, Progress, SpinnerColumn, TaskProgressColumn, TextColumn, TimeRemainingColumn
     from rich.table import Table
@@ -106,6 +107,69 @@ def cli_download(name, tracks, out, fmt, console, jobs=3):
         for lbl, reason in failed:
             table.add_row(escape(lbl), escape(reason))
         console.print(table)
+        if exit_on_fail:
+            sys.exit(1)
+    return failed
+
+
+def gone_files(out, name, tracks):
+    """Files in <out>/<playlist>/ that djacked downloaded (they're in djacked-library.json) for tracks no longer in
+    the playlist: [path]. Only reported by sync, never deleted."""
+    lib, folder = library(out), safe(name)
+    keep = {track_base(Path(out), t).name for t in tracks}
+    return sorted(Path(out) / k for k, e in lib.items()
+                  if k.rpartition("/")[0] == folder and Path(k).stem not in keep and (Path(out) / k).exists())
+
+
+def cli_sync(sources, out, fmt, login, console, data, jobs=3, liked=False, save=False):
+    """Bring every playlist (sources, else the saved sync list, else your whole library) up to date: only new tracks
+    are downloaded, finished playlists are skipped, files of tracks removed from a playlist are listed, not deleted."""
+    from rich.table import Table
+    cfg = settings()
+    if save:
+        if not sources:
+            raise RuntimeError("--save needs the playlists to remember: djacked sync --save URL [URL…]")
+        save_settings({**cfg, "sync": list(sources)})
+        console.print(f"[green]✔[/] saved {len(sources)} playlists as the sync list (djacked sync with no playlist uses them)")
+    if not sources:
+        sources = cfg.get("sync") or []
+    if not sources:
+        login = need_login(console, login)
+        with console.status("Reading your library..."):
+            sources = [uri for name, uri in my_playlists(login) if uri != "liked"]
+        console.print(f"Syncing [b]{len(sources)}[/] playlists of your library" + (" + Liked Songs" if liked else "")
+                      + " [dim](djacked sync --save URL… to sync only some)[/]")
+    if liked and "liked" not in sources:
+        sources = [*sources, "liked"]
+    summary = Table("Playlist", "Tracks", "New", "Failed", "Not in playlist", title="Sync", header_style="bold")
+    failed_any = False
+    for src in sources:
+        try:
+            if src.strip().lower() in ("liked", "spotify:liked"):
+                login = need_login(console, login)
+            with console.status(f"Reading {src} from Spotify..."):
+                name, tracks = load(src, login)
+        except Exception as e:
+            log.exception("sync: can't load %s", src)
+            summary.add_row(escape(src), "-", "-", f"[red]{escape(str(e))}[/]", "-")
+            failed_any = True
+            continue
+        new = [t for t in tracks if not track_file(out, t)]
+        gone = gone_files(out, name, tracks)
+        if new:
+            with console.status("Fetching DJ audio features..."):
+                add_features(new)
+            failed = cli_download(name, new, out, fmt, console, jobs, exit_on_fail=False)
+        else:
+            console.print(f"[green]✔[/] {escape(name)}: up to date ({len(tracks)} tracks)")
+            failed = []
+        failed_any |= bool(failed)
+        summary.add_row(escape(name), str(len(tracks)), str(len(new) - len(failed)), str(len(failed)) if failed else "",
+                        str(len(gone)) if gone else "")
+        for g in gone:
+            log.info("sync: %s is no longer in %s (kept)", g, name)
+    data.print(summary)
+    if failed_any:
         sys.exit(1)
 
 
@@ -216,7 +280,7 @@ def cli_list(login, console, data, as_json=False):
          [{"name": n, "uri": u} for n, u in rows], as_json)
 
 
-COMMANDS = ("download", "login", "logout", "list", "tui", "analyze", "search")
+COMMANDS = ("download", "sync", "login", "logout", "list", "tui", "analyze", "search")
 
 
 def parser():
@@ -247,6 +311,7 @@ def parser():
   djacked https://open.spotify.com/playlist/xxxx -f aiff   download a playlist
   djacked search daft punk one more time -d 1              find a song, download result 1
   djacked analyze                                          beat grid + hot cues + rekordbox.xml
+  djacked sync                                             only the new tracks of every playlist
   djacked tui                                              the interactive interface
 
 Download Spotify playlists with DJ metadata (no Premium needed).""",
@@ -263,6 +328,17 @@ Download a playlist as DJ-tagged audio into <out>/<playlist>/. Run it again to r
     p.add_argument("playlist", nargs="?", help="playlist URL/URI/ID, or 'liked' for your Liked Songs")
     for flag in ("tui", "login", "logout", "list"):  # old flag style, still accepted
         p.add_argument(f"--{flag}", dest="alias", action="store_const", const=flag, help=argparse.SUPPRESS)
+    p = sub.add_parser("sync", parents=[dl, common], formatter_class=raw, epilog=formats,
+                       help="bring playlists up to date: only new tracks", description="""examples:
+  djacked sync                        every playlist of your library (or the saved sync list)
+  djacked sync URL URL --save         these two, and remember them as the sync list
+  djacked sync --liked -f aiff        also your Liked Songs
+
+Downloads only the tracks that aren't on disk yet, playlist after playlist, then prints a summary. Files of tracks
+that were removed from a playlist are counted (see --log for the list), never deleted.""")
+    p.add_argument("playlists", nargs="*", help="playlist URLs/URIs/IDs, or 'liked' (default: the saved list, else your library)")
+    p.add_argument("--liked", action="store_true", help="also sync your Liked Songs")
+    p.add_argument("--save", action="store_true", help="remember the given playlists as the default sync list")
     p = sub.add_parser("tui", parents=[dl, common], formatter_class=raw, help="open the interactive interface",
                        description="examples:\n  djacked tui\n  djacked tui https://open.spotify.com/playlist/xxxx\n\n"
                                    "The interactive interface: Downloader, Analyzer and USB Manager tabs (h = keys).")
@@ -340,6 +416,8 @@ def main(argv=None):
                 run_tui(args.playlist, args.out, args.format, login, args.jobs)
             elif args.cmd == "list":
                 cli_list(login, console, data, args.json)
+            elif args.cmd == "sync":
+                cli_sync(args.playlists, args.out, args.format, login, console, data, args.jobs, args.liked, args.save)
             else:
                 run_cli(args.playlist, args.out, args.format, login, console, args.jobs)
     except KeyboardInterrupt:
