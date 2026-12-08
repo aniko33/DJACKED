@@ -171,3 +171,26 @@ def test_copy_refuses_without_space(tmp_path):
     with mock.patch("djacked.usb.shutil.disk_usage", return_value=mock.Mock(free=10)):
         with pytest.raises(OSError, match="not enough space"):
             list(copy_songs([tmp_path / "a.mp3"], tmp_path, tmp_path / "stick"))
+
+
+def test_append_m3u_keeps_a_legacy_file_byte_for_byte(tmp_path):
+    from djacked.usb import append_m3u
+    (tmp_path / "Café.mp3").write_bytes(b"")
+    (tmp_path / "new.mp3").write_bytes(b"")
+    (tmp_path / "日本.mp3").write_bytes(b"")
+    pl = tmp_path / "old.m3u"
+    old = "#EXTM3U\r\n#EXTINF:1,Café\r\nCafé.mp3\r\n".encode("cp1252")  # Windows code page, CRLF
+    pl.write_bytes(old)
+    t = {"duration": 2, "artists": ["X"], "name": "N"}
+    assert append_m3u(pl, [(tmp_path / "Café.mp3", t), (tmp_path / "new.mp3", t), (tmp_path / "日本.mp3", t)]) == 1
+    data = pl.read_bytes()
+    assert data.startswith(old) and data[len(old):] == b"#EXTINF:2,X - N\r\nnew.mp3\r\n"  # 日本 can't be cp1252
+
+
+def test_read_legacy_m3u(tmp_path):
+    from djacked.usb import read_m3u
+    (tmp_path / "Café.mp3").write_bytes(b"")
+    (tmp_path / "pl.m3u").write_bytes("Café.mp3\r\n".encode("cp1252"))
+    (tmp_path / "bom.m3u8").write_bytes("﻿Café.mp3\n".encode("utf-8"))
+    assert [p.name for p in read_m3u(tmp_path / "pl.m3u")] == ["Café.mp3"]
+    assert [p.name for p in read_m3u(tmp_path / "bom.m3u8")] == ["Café.mp3"]

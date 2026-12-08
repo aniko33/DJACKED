@@ -60,9 +60,14 @@ def volume_label(root):
 
 
 def read_m3u(path):
-    """Songs of an M3U/M3U8 playlist that exist (relative entries are relative to the playlist; file:// URLs too)."""
-    songs = []
-    for line in Path(path).read_text(encoding="utf-8", errors="replace").splitlines():
+    """Songs of an M3U/M3U8 playlist that exist (relative entries are relative to the playlist; file:// URLs too).
+    UTF-8, else the Windows code page (a legacy .m3u: reading it as UTF-8 lost every song with an accent)."""
+    songs, raw = [], Path(path).read_bytes()
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        text = raw.decode("cp1252", errors="replace")
+    for line in text.lstrip("\ufeff").splitlines():
         line = line.strip()
         if not line or line.startswith("#"):
             continue
@@ -193,13 +198,20 @@ def song_info(path):
 
 
 def append_m3u(path, songs):
-    """Add [(song path, track dict)] to an existing M3U/M3U8, skipping songs already in it; the rest of the file is
-    kept as it is. Extended playlists get #EXTINF lines, plain ones only paths. Returns how many were added."""
+    """Add [(song path, track dict)] to an existing M3U/M3U8, skipping songs already in it. The file's bytes stay as
+    they are (a legacy .m3u in the Windows code page keeps its accents, CRLF stays CRLF): new lines are appended in
+    its encoding and line ending. Extended playlists get #EXTINF lines, plain ones only paths. A song whose name
+    can't be written in a legacy file's encoding is skipped. Returns how many were added."""
     path = Path(path)
-    text = path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
-    have = {p.resolve() for p in read_m3u(path)} if text else set()
-    extended = text.lstrip("﻿").startswith("#EXTM3U") or not text
-    lines = [] if text else ["#EXTM3U"]
+    raw = path.read_bytes() if path.exists() else b""
+    try:
+        text, encoding = raw.decode("utf-8"), "utf-8"
+    except UnicodeDecodeError:
+        text, encoding = raw.decode("cp1252", errors="replace"), "cp1252"
+    have = {p.resolve() for p in read_m3u(path)} if raw else set()
+    extended = text.lstrip("\ufeff").startswith("#EXTM3U") or not raw
+    newline = "\r\n" if "\r\n" in text else "\n"
+    lines = [] if raw else ["#EXTM3U"]
     added = 0
     for f, t in songs:
         if Path(f).resolve() in have:
@@ -208,14 +220,18 @@ def append_m3u(path, songs):
             rel = Path(os.path.relpath(f, path.parent)).as_posix()
         except ValueError:  # another drive on Windows
             rel = str(f)
-        if extended:
-            lines.append(f"#EXTINF:{round(t.get('duration') or 0)},{', '.join(t.get('artists') or [])} - {t.get('name', '')}")
-        lines.append(rel)
+        entry = ([f"#EXTINF:{round(t.get('duration') or 0)},{', '.join(t.get('artists') or [])} - {t.get('name', '')}"]
+                 if extended else []) + [rel]
+        try:
+            newline.join(entry).encode(encoding)
+        except UnicodeEncodeError:
+            continue
+        lines += entry
         have.add(Path(f).resolve())
         added += 1
-    if lines and added or not text:
-        sep = "" if not text or text.endswith("\n") else "\n"
-        path.write_text(text + sep + "\n".join(lines) + "\n", encoding="utf-8")
+    if added or not raw:
+        sep = b"" if not raw or raw.endswith(b"\n") else newline.encode()
+        path.write_bytes(raw + sep + (newline.join(lines) + newline).encode(encoding))
     return added
 
 
