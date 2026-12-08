@@ -131,11 +131,19 @@ def _parse(item):
 
 
 def playlist_id(source):
-    """'liked' or the playlist id from a URL/URI/ID."""
-    if source.strip().lower() in ("liked", "spotify:liked"):
+    """'liked' or the playlist id from a URL/URI/ID. Anything else raises ValueError right away (it used to go to
+    Spotify as an id and come back as a vague request error)."""
+    s = source.strip()
+    if s.lower() in ("liked", "spotify:liked"):
         return "liked"
-    m = re.search(r"playlist[/:]([A-Za-z0-9]+)", source)
-    return m.group(1) if m else source.strip()
+    if m := re.search(r"playlist[/:]([A-Za-z0-9]{22})", s):
+        return m.group(1)
+    if re.fullmatch(r"[A-Za-z0-9]{22}", s):  # Spotify ids are 22 base-62 characters
+        return s
+    if m := re.search(r"(track|album|artist|episode|show)[/:]", s):
+        raise ValueError(f"that's a Spotify {m.group(1)} link, not a playlist: djacked search finds songs "
+                         f"(djacked search <title / artist>)")
+    raise ValueError(f"not a Spotify playlist link, URI or id: {s} (or 'liked' for your Liked Songs)")
 
 
 def load(source, login=None):

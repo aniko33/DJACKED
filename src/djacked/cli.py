@@ -444,6 +444,9 @@ def main(argv=None):
     except Exception as e:  # show a clean message instead of a traceback (the full one goes to --log)
         log.exception("fatal error")
         console.print(f"[bold red]Error:[/] {escape(str(e))}")
+        if type(e).__name__ == "RequestError":  # spotapi's network failure: say what it means
+            console.print("[dim]Spotify couldn't be reached: check the internet connection, or try again in a minute "
+                          "(Spotify sometimes refuses requests for a while).[/]")
         if login and not isinstance(e, OSError) and not login_valid(login):
             console.print("[dim]Spotify no longer accepts your saved login: run djacked login.[/]")
         sys.exit(1)

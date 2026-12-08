@@ -126,6 +126,12 @@ class DownloaderTab:
         if self.ctl:
             self.notify("stop the download first (D)", severity="warning")
             return
+        try:  # here, not in the worker: an exception there would close the app
+            for src in sources:
+                playlist_id(src)
+        except ValueError as e:
+            self.say(str(e))
+            return
         self.loading = True
         self.fetch_gen += 1
         self.fetch(sources, self.fetch_gen)

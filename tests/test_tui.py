@@ -168,3 +168,13 @@ def test_analyzer_filter_matching_nothing_says_so(tmp_path):
             await pilot.pause(0.2)
             assert not app.installed and "matches the filter" in str(app.query_one("#ainfo").render())
     asyncio.run(run())
+
+
+def test_bad_playlist_link_is_a_message_not_a_crash(tmp_path):
+    async def run():
+        app = DjackedApp(None, str(tmp_path), "mp3", None, 1)
+        async with app.run_test(size=(140, 40)) as pilot:
+            app.load_sources(["https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC"])
+            await pilot.pause(0.5)
+            assert app.is_running and not app.loading and "track link" in str(app.query_one("#status").render())
+    asyncio.run(run())

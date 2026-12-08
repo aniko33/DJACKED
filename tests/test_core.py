@@ -362,3 +362,15 @@ def test_unreadable_audio_says_why(tmp_path):
     (tmp_path / "e.flac").write_bytes(b"")
     with pytest.raises(ValueError, match="can't read the audio"):
         analyse(tmp_path / "e.flac", measure_loudness=True)
+
+
+def test_playlist_id():
+    import pytest
+    from djacked.spotify import playlist_id
+    pid = "37i9dQZF1DXcBWIGoYBM5M"
+    assert playlist_id(f"https://open.spotify.com/playlist/{pid}?si=x") == pid
+    assert playlist_id(f"spotify:playlist:{pid}") == pid and playlist_id(f" {pid} ") == pid and playlist_id("Liked") == "liked"
+    with pytest.raises(ValueError, match="track link"):
+        playlist_id("https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC")
+    with pytest.raises(ValueError, match="not a Spotify playlist"):
+        playlist_id("daft punk")
