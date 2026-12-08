@@ -233,7 +233,9 @@ def structure(y, bpm_hint=None):
     chroma = librosa.feature.chroma_stft(S=S ** 2, sr=sr, tuning=0.0)  # tuning=None runs piptrack: numba segfault
     early = kick if dynamic else np.maximum.reduce([np.roll(kick, s) for s in range(4)])
     frames = np.clip(librosa.time_to_frames(grid, sr=sr, hop_length=hop), 0, len(kick) - 1)
-    phase = downbeat_phase(early[frames], chroma, frames)
+    # harmony only for constant grids (where the kick-only choice was measured as a coin toss); tracked grids of live
+    # or classical music keep the kick-only choice (real-audio check: changed, unverifiable, on a waltz and Tchaikovsky)
+    phase = downbeat_phase(early[frames], chroma, frames, harmony=not dynamic)
     downbeats = grid[phase::4]
     # sections: bar-synchronous timbre+harmony, agglomerative segmentation
     def z(m):
@@ -294,7 +296,7 @@ def structure(y, bpm_hint=None):
             "key": (key := detect_key(chroma)), "features": estimate_features(y, S, sr, hop, 60 / period, key)}
 
 
-def downbeat_phase(kick_at, chroma, frames):
+def downbeat_phase(kick_at, chroma, frames, harmony=True):
     """Which beat of 4 is the one: the phase with the most kick/bass AND the most harmonic change (chords and bass
     notes change on the one). Each score counts as its excess over the 4-phase mean, so a four-on-the-floor kick
     (the same on every beat: the old kick-only choice was a coin toss, 2 beats off on most house tracks) leaves the
@@ -304,7 +306,7 @@ def downbeat_phase(kick_at, chroma, frames):
     unit = beat_chroma / (np.linalg.norm(beat_chroma, axis=0, keepdims=True) + 1e-9)
     change = np.concatenate([[0.0], 1 - (unit[:, 1:] * unit[:, :-1]).sum(0)])  # novelty entering each beat
     score = np.zeros(4)
-    for x in (np.asarray(kick_at, float), change):
+    for x in (np.asarray(kick_at, float), change) if harmony else (np.asarray(kick_at, float),):
         per = np.array([x[p::4].mean() if len(x[p::4]) else 0 for p in range(4)])
         score += per / (per.mean() + 1e-9) - 1
     return int(np.argmax(score))

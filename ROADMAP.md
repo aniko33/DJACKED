@@ -39,11 +39,12 @@
   - Docs: ReccoBeats in the FAQ (what leaves the computer), `.python-version` = oldest supported Python (3.12, like the builds)
 
 ## Next (verify / fix)
-- [ ] First run of the build workflow (AppImage + Windows .exe): check both artifacts start, the TUI works in Windows Terminal, analysis (spawn) works on Windows, ctrl+c/ctrl+v, USB sticks listed with their label
+- [ ] First run of the build workflow (AppImage + Windows .exe): check both artifacts start, the TUI works in Windows Terminal, analysis (spawn) works on Windows, ctrl+c/ctrl+v, USB sticks listed with their label. Linux PyInstaller onedir with the workflow's flags built and smoke-tested locally on 2026-12-08 (CSS bundled for the themes, `analyze` with worker processes and the bundled ffmpeg, TUI driven in a pseudo-terminal: tabs, filter, quit)
 - [x] Create the GitHub repo: done (github.com/aniko33/DJACKED); decide whether to publish fresh screenshots (current ones show personal playlists)
 - [ ] Import `rekordbox.xml` in rekordbox and in DJUCED: tracks load, grid sits on the beat, hot cues land on phrase starts, the new memory loops show
 - [ ] Import `collection.nml` in Traktor: locations resolve (Windows drive letter, macOS volume), grid, hot cues, loops, key, playlists
 - [ ] Check auto-cue quality on **real** music of more genres: the synthetic bench (`tests/bench_genres.py`) now covers house, techno, deep house, hip-hop with swing, pop, DnB and an arranged house track with breakdown / drop; re-check the 29 real house tracks of the 2026-12-06 review (grid within 35 ms on 26) after the downbeat change, and live recordings
+- [ ] 3/4 music (waltzes): grids and cues assume 4/4, so bar 1 is meaningless there; detect the meter first
 - [ ] DnB without Spotify's BPM still gets 130.5 (¾ of 174): the first grid path accepts it at 30 % kick-on-beat; raising that threshold needs the real-track check above first
 - [ ] Copy to a real USB stick (`C`) on Windows and macOS: drive list, free-space check, CDJ reads the copied folders
 - [x] ~~pytest: `fields()` and `tag()` per format~~ (tests/test_tags.py)
