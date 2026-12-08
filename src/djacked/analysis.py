@@ -29,17 +29,29 @@ def decode(path):
     return np.frombuffer(raw, dtype=np.float32)
 
 
-def loudness(path):
-    """EBU R128 integrated loudness (LUFS) and true peak (linear) of the original file, by ffmpeg; None if unknown.
-    For ReplayGain 2 tags: track gain = -18 - LUFS."""
+def decode_measured(path):
+    """decode(path) and the EBU R128 loudness of the original file in the same ffmpeg run: the ebur128 filter sees the
+    file's own channels and rate, the analysis gets mono AUDIO_SR after it. A separate loudness pass decoded every
+    file twice (+45 % analysis time). Returns (samples, {"lufs", "peak" (sample peak, linear)} or None)."""
+    run = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-v", "info", "-i", str(path), "-af", "ebur128=peak=sample",
+                          "-f", "f32le", "-ac", "1", "-ar", str(AUDIO_SR), "-"], check=True, capture_output=True)
+    return np.frombuffer(run.stdout, dtype=np.float32), parse_loudness(run.stderr.decode(errors="replace"))
+
+
+def parse_loudness(log):
+    """{"lufs", "peak"} from the summary ffmpeg's ebur128 filter prints at the end, or None. Track gain for
+    ReplayGain 2 tags = -18 - LUFS."""
     import re
-    err = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", str(path), "-af", "ebur128=peak=true", "-f", "null", "-"],
-                         capture_output=True, text=True).stderr
-    summary = err.rsplit("Summary:", 1)[-1]
+    summary = log.rsplit("Summary:", 1)[-1]
     i, peak = re.search(r"I:\s+(-?[\d.]+) LUFS", summary), re.search(r"Peak:\s+(-?[\d.]+|-inf) dBFS", summary)
-    if not i:
+    if not i or "Summary:" not in log:
         return None
     return {"lufs": float(i[1]), "peak": round(10 ** (float(peak[1]) / 20), 6) if peak and peak[1] != "-inf" else None}
+
+
+def loudness(path):
+    """EBU R128 loudness of a file on its own (analyse() measures it while decoding)."""
+    return decode_measured(path)[1]
 
 
 def comb(x, fps, bpms):
@@ -355,13 +367,13 @@ def tempo_markers(downbeats, tol=0.03):
 
 def analyse(path, bpm_hint=None):
     """Beat grid + auto hot cues (one per section, on its first downbeat) for DJ software. Runs in a worker process."""
-    y = decode(path)
+    y, loud = decode_measured(path)
     if not len(y) or np.abs(y).max() < 1e-3:  # below -60 dB: an empty/broken file, not a quiet song
         raise ValueError("the file is silent (no audio in it)")
     s = structure(y, bpm_hint)
     db = [float(x) for x in s["downbeats"]]
     info = {"duration": round(len(y) / AUDIO_SR, 3), "key": s["key"], "features": s["features"], "version": VERSION,
-            "loudness": loudness(path), "meter": s["meter"]}  # file length for the XML; key: (pitch, mode)
+            "loudness": loud, "meter": s["meter"]}  # file length for the XML; key: (pitch, mode)
     if not db:
         return {"bpm": s["bpm"], "tempo": [], "cues": [], **info}  # no beat found: BPM only (or none)
     # constant grid: one marker on the first downbeat (DJ software extends it); live drummer: piecewise fit

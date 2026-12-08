@@ -13,7 +13,7 @@ All in `analysis.py` (no ML, librosa + scipy):
 4. Export grid: a constant grid gives one tempo marker. A dynamic grid goes through `tempo_markers` (piecewise fit over downbeats); if ≥85 % of the track is within 1 % of one tempo, a single constant marker is exported and cues are snapped to it.
 5. Hot cues: first downbeat of each section, at most 8 (first 7 + Outro).
 6. Loops for mixing (`mix_loops`): 8 bars (4 if the part is shorter) from the Intro cue and from the Outro cue, on the exported grid. rekordbox gets them as memory loops (`POSITION_MARK Type="4"` with `End`), Traktor as loops (`CUE_V2 TYPE="5"`), Serato as saved loops in the Markers2 tag (`LOOP` entries).
-7. Loudness (`loudness`): ffmpeg's EBU R128 filter on the original file: integrated LUFS + true peak, shown in the Analyzer and used for the optional ReplayGain tags (gain = -18 LUFS - integrated).
+7. Loudness (`decode_measured`): ffmpeg's EBU R128 filter on the original file's channels and rate, in the same ffmpeg run that decodes the audio for the analysis (a separate pass added ~45 % to the analysis time): integrated LUFS + sample peak, shown in the Analyzer and used for the optional ReplayGain tags (gain = -18 LUFS - integrated).
 
 ## Traktor (collection.nml) and M3U
 
