@@ -194,3 +194,11 @@ def test_read_legacy_m3u(tmp_path):
     (tmp_path / "bom.m3u8").write_bytes("﻿Café.mp3\n".encode("utf-8"))
     assert [p.name for p in read_m3u(tmp_path / "pl.m3u")] == ["Café.mp3"]
     assert [p.name for p in read_m3u(tmp_path / "bom.m3u8")] == ["Café.mp3"]
+
+
+def test_copy_plan_names_fit_fat32(tmp_path):
+    from djacked.usb import copy_plan
+    src = tmp_path / "Music"
+    plan = copy_plan([src / "Mixes: 2024" / 'Artist - Remix? "Live".mp3', src / "House" / "A - x.mp3"], src, tmp_path / "S")
+    assert [d.relative_to(tmp_path / "S").as_posix() for _, d in plan] == ["Mixes_ 2024/Artist - Remix_ _Live_.mp3",
+                                                                            "House/A - x.mp3"]

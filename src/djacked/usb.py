@@ -237,7 +237,8 @@ def append_m3u(path, songs):
 
 def copy_plan(songs, src_root, dest_root, playlist=None):
     """[(source, destination)]: the same place under dest_root as under src_root (djacked's <playlist>/ folders
-    stay as they are), else dest_root/<playlist>/<file> for songs from elsewhere (M3U entries, other drives)."""
+    stay as they are), else dest_root/<playlist>/<file> for songs from elsewhere (M3U entries, other drives).
+    Names are made valid on FAT32 / exFAT (djacked's own names already are, so they don't change)."""
     src_root, dest_root, plan = Path(src_root), Path(dest_root), []
     for s in songs:
         s = Path(s)
@@ -245,7 +246,9 @@ def copy_plan(songs, src_root, dest_root, playlist=None):
             rel = s.resolve().relative_to(src_root.resolve())
         except ValueError:
             rel = Path(safe(playlist or "djacked")) / s.name
-        plan.append((s, dest_root / rel))
+        # every part valid on the stick: FAT32 / exFAT (what CDJs read) refuse : ? " * < > | that macOS / Linux allow
+        parts = [safe(p) for p in rel.parts[:-1]] + [safe(rel.stem) + rel.suffix]
+        plan.append((s, dest_root.joinpath(*parts)))
     return plan
 
 
