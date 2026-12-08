@@ -49,6 +49,7 @@ class SelTable(DataTable):
 
     def __init__(self, **kw):
         super().__init__(cursor_type="row", **kw)
+        self.count, self.pending_g = 0, False  # vim keys: count prefix, first g of gg (survive a refill of the rows)
         self.clear_state()
 
     def clear_state(self):
@@ -56,7 +57,7 @@ class SelTable(DataTable):
         # a range is being extended, row where a mouse drag started
         self.selected, self.anchor, self.base, self.expect = set(), 0, set(), set()
         self.ranging, self.drag, self.had_selection = False, None, False
-        self.count, self.pending_g, self.visual = 0, False, False  # vim keys: count prefix, first g of gg, V mode
+        self.visual = False  # vim V mode (its range starts over when the rows are rebuilt)
         self.painted = set()  # selection as last drawn
 
     def reset(self):

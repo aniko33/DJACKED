@@ -198,6 +198,7 @@ class DjackedApp(DownloaderTab, AnalyzerTab, UsbTab, App):
     def text_widths(self, fixed, panes=0):
         """Title/artist column widths: what the window leaves after the fixed columns (60/40 split).
         Computed when a table is filled; a resize refills the tables (on_resize → refit)."""
+        self.fitted_width = self.size.width  # refit() only refills when the window width really changed
         free = max(40, self.size.width - panes - fixed)
         return min(60, max(24, free * 6 // 10)), min(40, max(16, free * 4 // 10))
 
@@ -465,6 +466,8 @@ class DjackedApp(DownloaderTab, AnalyzerTab, UsbTab, App):
         self.refit_timer = self.set_timer(0.4, self.refit)  # once the drag of the window edge settles
 
     def refit(self):
+        if self.size.width == getattr(self, "fitted_width", None):  # e.g. the resize Textual sends at start
+            return
         busy = {"tracks": self.ctl, "atable": self.exporting}
         for tid in ("tracks", "atable", "usbsongs"):
             rows = {"tracks": self.tracks, "atable": self.installed, "usbsongs": self.usb_songs}[tid]
