@@ -77,3 +77,12 @@ def test_sync(tmp_path, monkeypatch):
 def test_sync_args():
     a = cmd("sync", "u1", "u2", "--liked", "-f", "flac")
     assert (a.cmd, a.playlists, a.liked, a.format) == ("sync", ["u1", "u2"], True, "flac")
+
+
+def test_analyze_switches_can_be_turned_off(monkeypatch):
+    from djacked import cli
+    monkeypatch.setattr(cli, "settings", lambda: {"replaygain": True, "serato": True})
+    a = cmd("analyze", "dl")
+    assert a.replaygain and a.serato_crates  # on from the settings
+    a = cmd("analyze", "dl", "--no-replaygain", "--no-serato-crates")
+    assert not a.replaygain and not a.serato_crates

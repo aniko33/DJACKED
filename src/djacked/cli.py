@@ -362,11 +362,12 @@ Beat grid, key and hot cues (Intro/Vocal/Chorus/Bridge/Outro) for every song in 
 and an .m3u8 playlist into every playlist folder.""")
     p.add_argument("folder", nargs="?", default=out, help=f"download folder, or one playlist folder in it (default: {out})")
     p.add_argument("--no-tags", action="store_true", help="don't write the hot cues into the audio files (Serato markers)")
-    p.add_argument("--serato-crates", action="store_true", default=bool(cfg.get("serato")),
+    p.add_argument("--serato-crates", action=argparse.BooleanOptionalAction, default=bool(cfg.get("serato")),
                    help="also write a Serato crate per playlist (djacked%%%%<playlist>) where Serato keeps a library; "
-                        "close Serato first (default from the settings)")
-    p.add_argument("--replaygain", action="store_true", default=bool(cfg.get("replaygain")),
-                   help="also write ReplayGain loudness tags (the audio is not changed; default from the settings)")
+                        "close Serato first (default from the settings; --no-serato-crates to skip once)")
+    p.add_argument("--replaygain", action=argparse.BooleanOptionalAction, default=bool(cfg.get("replaygain")),
+                   help="also write ReplayGain loudness tags (the audio is not changed; default from the settings; "
+                        "--no-replaygain to skip once)")
     p = sub.add_parser("search", parents=[dl, jsonopt, common], formatter_class=raw, epilog=formats,
                        help="search songs on Spotify, -d to download", description="""examples:
   djacked search daft punk one more time
