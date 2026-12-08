@@ -20,6 +20,7 @@ TRACK = {"id": "4uLU6hMCjMI75M1A2tKUQC", "name": "Song (Extended Mix)", "artists
          "features": {"energy": 0.81, "danceability": 0.7, "valence": 0.2, "acousticness": 0.01, "liveness": 0.1,
                       "speechiness": 0.05}}
 CUES = [[0.5, "Intro"], [15.25, "Vocal"], [31.0, "Chorus"], [92.125, "Outro"]]
+LOOPS = [[0.5, 15.25, "Intro loop"], [92.125, 107.5, "Outro loop"]]
 CODECS = {"mp3": ["-c:a", "libmp3lame"], "m4a": ["-c:a", "aac"], "aiff": [], "flac": [], "wav": [],
           "opus": ["-c:a", "libopus"], "webm": ["-c:a", "libopus"]}
 
@@ -83,6 +84,9 @@ def read_markers2(data):
         if name == "CUE":
             assert body[0] == 0 and body[6] == 0 and body[10:12] == b"\x00\x00" and body[-1] == 0
             cues.append((body[1], struct.unpack(">I", body[2:6])[0], body[7:10].hex(), body[12:-1].decode()))
+        elif name == "LOOP":  # 00, index, start, end, ff*4, 00, colour, 00, locked, name
+            assert body[0] == 0 and body[10:14] == b"\xff" * 4 and body[14] == 0 and body[18] == 0 and body[-1] == 0
+            cues.append(("loop", body[1], *struct.unpack(">II", body[2:10]), body[15:18].hex(), body[20:-1].decode()))
         i = end + 5 + size
     return cues
 
@@ -98,8 +102,8 @@ def unwrap(value):
 @pytest.mark.parametrize("fmt", ["mp3", "wav", "aiff", "flac", "m4a"])
 def test_serato_cues_round_trip(tmp_path, fmt):
     f = tagged(tmp_path, fmt)
-    assert write_cues(f, CUES)
-    assert write_cues(f, CUES)  # rewriting replaces, never duplicates
+    assert write_cues(f, CUES, LOOPS)
+    assert write_cues(f, CUES, LOOPS)  # rewriting replaces, never duplicates
     m = mutagen.File(f)
     if fmt in ("mp3", "wav", "aiff"):
         frames = m.tags.getall("GEOB:Serato Markers2")
@@ -110,9 +114,23 @@ def test_serato_cues_round_trip(tmp_path, fmt):
     else:
         data = unwrap(bytes(m["----:com.serato.dj:markersv2"][0]).decode())
     want = [(n, round(t * 1000), SECTION_COLORS[lab][1:], lab) for n, (t, lab) in enumerate(CUES)]
+    want += [("loop", n, round(a * 1000), round(b * 1000), "27aae1", lab) for n, (a, b, lab) in enumerate(LOOPS)]
     assert read_markers2(data) == want
     assert mutagen.File(f).tags is not None  # the other tags survive
 
 
 def test_serato_cues_skip_opus_webm(tmp_path):
     assert write_cues(make(tmp_path, "opus"), CUES) is False
+
+
+def test_serato_tools_reads_our_markers(tmp_path):
+    """serato-tools (pip install serato-tools; not a djacked dependency) is the most used Serato tag library: it must
+    read our cues and loops back exactly."""
+    TrackCuesV2 = pytest.importorskip("serato_tools.track_cues_v2").TrackCuesV2
+    f = tagged(tmp_path, "mp3")
+    write_cues(f, CUES, LOOPS)
+    entries = TrackCuesV2(str(f)).entries
+    cues = [(e.index, e.position, e.name) for e in entries if type(e).__name__ == "CueEntry"]
+    loops = [(e.index, e.startposition, e.endposition, e.name) for e in entries if type(e).__name__ == "LoopEntry"]
+    assert cues == [(n, round(t * 1000), lab) for n, (t, lab) in enumerate(CUES)]
+    assert loops == [(n, round(a * 1000), round(b * 1000), lab) for n, (a, b, lab) in enumerate(LOOPS)]

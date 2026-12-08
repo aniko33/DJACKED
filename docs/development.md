@@ -57,3 +57,13 @@ git clone --depth 1 --filter=blob:none --sparse https://github.com/holzhaus/reko
 git -C /tmp/rekordcrate sparse-checkout set data/pdb
 DJACKED_PDB_FIXTURE=/tmp/rekordcrate/data/pdb/num_rows/export.pdb uv run pytest tests/test_usb.py
 ```
+
+## Independent format checks
+
+Some tests read djacked's files back with other people's parsers, which djacked doesn't depend on; they're skipped unless installed:
+
+```sh
+uv run --with pyrekordbox --with traktor-nml-utils --with serato-tools pytest tests/test_export.py tests/test_tags.py
+```
+
+`pyrekordbox` reads rekordbox.xml (tempo, hot / memory cues, loops), `traktor-nml-utils` reads collection.nml (key, grid, cues, loops), `serato-tools` reads the Serato Markers2 tag (cues, loops) and the .crate files.

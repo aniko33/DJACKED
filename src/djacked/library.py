@@ -135,7 +135,7 @@ def analyse_files(entries, out_root, progress=None, force=False, tags=True, repl
                 done[k], err = fut.result(), None
                 if tags and done[k]["cues"]:
                     try:  # cues in the file too (Serato markers), for apps that don't import rekordbox.xml
-                        write_cues(out_root / k, done[k]["cues"])
+                        write_cues(out_root / k, done[k]["cues"], done[k].get("loops", []))
                     except Exception:
                         log.exception("could not write cues into %s", k)
                 if tags and replaygain:

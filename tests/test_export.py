@@ -86,3 +86,21 @@ def test_m3u_only_for_djacked_folders(tmp_path):
     (tmp_path / "Artist" / "Album" / "01.mp3").write_bytes(b"")
     lib["Artist/Album/01.mp3"] = {"track": {**T, "id": "", "playlist": "Album"}, "analysis": None}  # found on disk
     assert sorted(p.name for p in write_m3us(lib, tmp_path)) == ["House.m3u8", "Techno.m3u8"]
+
+
+def test_independent_readers(tmp_path):
+    """pyrekordbox and traktor-nml-utils (pip install them; not djacked dependencies) read our exports back."""
+    rbxml = pytest.importorskip("pyrekordbox.rbxml")
+    nml_utils = pytest.importorskip("traktor_nml_utils")
+    export_all(lib_on_disk(tmp_path), tmp_path, tmp_path / "out" / "rekordbox.xml")
+    x = rbxml.RekordboxXml(tmp_path / "out" / "rekordbox.xml")
+    song = next(t for t in x.get_tracks() if t.Name == "Song")
+    assert [(te.Bpm, te.Metro) for te in song.tempos] == [(124.0, "4/4")]
+    marks = [(m.Name, m.Type, float(m.Start), m.Num) for m in song.marks]
+    assert ("Intro", "cue", 0.25, 0) in marks and ("Intro", "cue", 0.25, -1) in marks and ("Chorus", "cue", 16.0, 1) in marks
+    assert ("Intro loop", "loop", 0.25, -1) in marks
+    c = nml_utils.TraktorCollection(path=tmp_path / "out" / "collection.nml")
+    entry = next(e for e in c.nml.collection.entry if e.title == "Song")
+    assert entry.musical_key.value_attribute == 21 and round(entry.tempo.bpm) == 124
+    assert [(q.name, q.type, q.hotcue) for q in entry.cue_v2] == [
+        ("AutoGrid", 4, -1), ("Intro", 0, 0), ("Chorus", 0, 1), ("Intro loop", 5, -1)]
