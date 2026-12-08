@@ -222,3 +222,51 @@ def test_analyse_rejects_silent_file(tmp_path):
     subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "anullsrc=d=5", str(f)], check=True)
     with pytest.raises(ValueError, match="silent"):
         analyse(f)
+
+
+def test_tempo_scan_needs_no_guess():
+    from djacked.analysis import scan_tempo
+    _, env = kicks(126.0, 0.25, 90)
+    assert any(abs(b - 126) <= 0.5 for b in scan_tempo(env - env.mean(), FPS)[:1])  # strongest pulse rate
+    assert abs(best_tempo(env, FPS, scan_tempo(env - env.mean(), FPS), multiples=(1,))[0] - 126) < 0.05
+
+
+def test_tempo_refines_past_the_2_percent_window():
+    _, env = kicks(132.0, 0.1, 90)
+    assert abs(best_tempo(env, FPS, [129.2, None])[0] - 132.0) < 0.02  # 129.2 * 1.02 = 131.78 stopped short
+
+
+def test_beat_phase_ignores_off_beat_kicks():
+    from djacked.analysis import beat_phase
+    period, n = 60 / 92, int(60 * FPS)
+    env = np.zeros(n)
+    for b in range(80):  # kick on beat 1 and on the and-of-3, snares on 2 and 4: the beats are 0, 1, 2, 3
+        t0 = 0.3 + b * 4 * period
+        for at, amp in ((0, 1.0), (2.5, 1.0), (1, 0.8), (3, 0.8)):
+            i = int((t0 + at * period) * FPS)
+            if i < n:
+                env[i] += amp
+    first = beat_phase(env, FPS, period)
+    assert min(abs(first - 0.3), period - abs(first - 0.3)) < 0.03
+
+
+def _structure(bpm, pattern, hint, swing=0.0):
+    import sys
+    sys.path.insert(0, "tests")
+    from bench_genres import track
+    from djacked.analysis import structure
+    return structure(track(bpm, pattern, bars=48, swing=swing), hint)
+
+
+def test_grid_without_spotify_bpm():
+    """Local files have no Spotify BPM: a steady track must still get one constant grid at the right tempo."""
+    for hint in (None, 120.0):  # missing / 4 % off (was 123 BPM in 3 pieces for a 126 BPM track)
+        s = _structure(126.0, "four", hint)
+        assert not s["dynamic"] and abs(s["bpm"] - 126) < 0.05
+
+
+def test_grid_for_hip_hop_and_dnb():
+    s = _structure(92.0, "hiphop", None, swing=0.33)  # kicks on 1 and the and-of-3: was a tracked, wobbly grid
+    assert not s["dynamic"] and abs(s["bpm"] - 92) < 0.05
+    s = _structure(174.0, "dnb", 174.0)  # was 172.27 BPM, dynamic
+    assert not s["dynamic"] and abs(s["bpm"] - 174) < 0.05

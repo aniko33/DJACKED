@@ -9,7 +9,7 @@ import numpy as np
 from .config import AUDIO_SR
 
 
-VERSION = 4  # bump when results change: older analyses in djacked-library.json are redone (2: kick-fitted grid, key; 3-4: features)
+VERSION = 5  # bump when results change: older analyses in djacked-library.json are redone (2: kick-fitted grid, key; 3-4: features; 5: tempo without Spotify BPM, non-4/4-kick grids)
 
 
 def quiet_worker():
@@ -37,14 +37,28 @@ def comb(x, fps, bpms):
                            for c in np.array_split(np.asarray(bpms, float), max(1, len(bpms) // 40))])
 
 
-def best_tempo(kick, fps, guesses):
+def scan_tempo(x, fps, lo=70, hi=180, step=0.5, window=30, top=3):
+    """The `top` strongest pulse rates of x between lo and hi BPM, from the whole track and without any guess.
+    Comb magnitudes are summed over `window`-second pieces: a piece's peak is ~4 BPM wide, so 0.5 BPM steps
+    can't miss it (one comb over a 5-minute track has 0.2 BPM wide peaks), and a slow drift doesn't split it."""
+    bpms = np.arange(lo, hi + step / 2, step)
+    w = max(1, int(window * fps))
+    mag = sum(np.abs(comb(x[i:i + w] - x[i:i + w].mean(), fps, bpms)) for i in range(0, max(1, len(x) - w // 2), w))
+    peaks = [i for i in range(1, len(bpms) - 1) if mag[i] >= mag[i - 1] and mag[i] > mag[i + 1]]
+    return [float(bpms[i]) for i in sorted(peaks, key=lambda i: -mag[i])[:top]]
+
+
+def best_tempo(kick, fps, guesses, multiples=(1, 2, 0.5, 1.5, 2 / 3)):
     """The constant tempo the kick drum fits best. Candidates: each guess (beat tracker, Spotify) and its
     x2, x1/2, x3/2, x2/3 (trackers often lock onto a wrong multiple), each fine-tuned within +-2 %.
     Returns (bpm, first beat time in s)."""
     x, best = kick - kick.mean(), (0, None, None)
-    for g in {round(g * m, 2) for g in guesses if g for m in (1, 2, 0.5, 1.5, 2 / 3) if 70 <= g * m <= 180}:
+    for g in {round(g * m, 2) for g in guesses if g for m in multiples if 70 <= g * m <= 180}:
         bpms = g * (1 + np.linspace(-0.02, 0.02, 81))
-        bpms = bpms[np.abs(comb(x, fps, bpms)).argmax()] + np.linspace(-0.06, 0.06, 61)  # then 0.002 BPM steps
+        # then +-0.3 BPM in 0.01 steps (a peak can sit just past the +-2 % edge: tracker 129.2 -> 131.78 for a
+        # 132 BPM track) and +-0.01 in 0.0005 steps; +-0.3 stays inside the peak's main lobe (~+-0.5 BPM).
+        bpms = bpms[np.abs(comb(x, fps, bpms)).argmax()] + np.linspace(-0.3, 0.3, 61)
+        bpms = bpms[np.abs(comb(x, fps, bpms)).argmax()] + np.linspace(-0.01, 0.01, 41)
         z = comb(x, fps, bpms)
         i = np.abs(z).argmax()
         if abs(z[i]) > best[0]:
@@ -52,6 +66,15 @@ def best_tempo(kick, fps, guesses):
     _, bpm, z = best
     period = 60 / bpm
     return bpm, (-np.angle(z) / (2 * np.pi) * period) % period
+
+
+def beat_phase(env, fps, period):
+    """First beat time (s) of a grid with this period: the beat phase holding the most of env's energy, searched
+    over the whole beat (rhythms with off-beat kicks fool the comb's angle, snares and hats don't)."""
+    ph = (np.arange(len(env)) / fps / period) % 1
+    hist, edges = np.histogram(ph, bins=100, range=(0, 1), weights=np.maximum(0, env - np.median(env)))
+    hist = np.convolve(np.concatenate([hist[-2:], hist, hist[:2]]), np.ones(5) / 5, "valid")  # circular smoothing
+    return float(edges[hist.argmax()] + 0.005) * period
 
 
 def snap_phase(y, sr, first, period):
@@ -167,7 +190,21 @@ def structure(y, bpm_hint=None):
     bpm, first = best_tempo(kick, fps, [float(np.atleast_1d(tracked)[0]), bpm_hint])
     period = 60 / bpm
     hits = on_beat(kick, fps, first, period)  # judged on the same (early) envelope the phase came from
-    if np.mean(np.array(hits) >= 0.3) >= 0.85:
+    steady = np.mean(np.array(hits) >= 0.3) >= 0.85
+    if not steady:  # rescue: without a (right) Spotify BPM the true tempo may be no candidate at all when the
+        # tracker is >2 % off (a steady 126 BPM track came out 123 BPM with a 3-piece grid). Try the strongest
+        # pulse rates of a guess-free scan, but only keep one the kick sits on clearly (70 %, not 30 %): sparse
+        # patterns (hip-hop kicks on 1 and the and-of-3) fit a wrong rate at 50 % and must stay on the old path.
+        b2, f2 = best_tempo(kick, fps, scan_tempo(kick - kick.mean(), fps), multiples=(1,))
+        if b2 and np.mean(np.array(on_beat(kick, fps, f2, 60 / b2)) >= 0.7) >= 0.85:
+            bpm, first, period, steady = b2, f2, 60 / b2, True
+    if not steady:  # no four-on-the-floor kick (hip-hop, breakbeats, DnB): the full onset envelope (kick + snare
+        # + hats) still pulses at the tempo. Constant grid if half its energy sits on the beats in 85 % of windows.
+        b3, _ = best_tempo(onset, fps, scan_tempo(onset - onset.mean(), fps), multiples=(1,))
+        f3 = beat_phase(onset, fps, 60 / b3) if b3 else 0
+        if b3 and np.mean(np.array(on_beat(onset, fps, f3, 60 / b3)) >= 0.5) >= 0.85:
+            bpm, first, period, steady = b3, f3, 60 / b3, True
+    if steady:
         grid, dynamic = np.arange(snap_phase(y, sr, first, period), dur, period), False
     else:  # live band / tempo changes / no four-on-the-floor kick: follow the tracked beats, filling gaps, extending
         period = float(np.median(np.diff(beats)))
