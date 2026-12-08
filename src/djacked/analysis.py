@@ -256,6 +256,8 @@ def tempo_markers(downbeats, tol=0.03):
 def analyse(path, bpm_hint=None):
     """Beat grid + auto hot cues (one per section, on its first downbeat) for DJ software. Runs in a worker process."""
     y = decode(path)
+    if not len(y) or np.abs(y).max() < 1e-3:  # below -60 dB: an empty/broken file, not a quiet song
+        raise ValueError("the file is silent (no audio in it)")
     s = structure(y, bpm_hint)
     db = [float(x) for x in s["downbeats"]]
     info = {"duration": round(len(y) / AUDIO_SR, 3), "key": s["key"], "features": s["features"], "version": VERSION}  # file length for the XML; key: (pitch, mode)

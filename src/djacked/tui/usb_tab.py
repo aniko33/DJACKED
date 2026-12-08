@@ -6,6 +6,8 @@ from rich.text import Text
 from textual import work
 from textual.widgets import Input, Tree
 
+from ..library import library
+from ..tracks import best_key
 from ..usb import drives, scan, song_info, tree, write_m3u
 from ..util import mmss, safe, settings, short
 from .screens import ConfirmScreen, NameScreen, plural
@@ -137,8 +139,18 @@ class UsbTab:
             if i % 50 == 0:
                 self.call_from_thread(self.say, f"reading tags {i}/{len(todo)}…")
 
+        lib = library(self.usb_root)  # read each time: the Analyzer may have analysed songs since
+
+        def analysis(s):
+            try:
+                return (lib.get(s.relative_to(self.usb_root).as_posix()) or {}).get("analysis")
+            except ValueError:  # M3U entry outside the open folder
+                return None
+        found = {str(s): analysis(s) for s in songs}
+
         def show():
             if gen == self.usb_gen:
+                self.usb_an = found
                 self.usb_order = [self.usb_meta[str(s)] for s in songs]
                 self.fill_usb_songs()
                 self.query_one("#usbsongs", SelTable).border_title = f"songs · {self.usb_lists[index][0]} · {len(songs)}"
@@ -150,7 +162,7 @@ class UsbTab:
         table = self.query_one("#usbsongs", SelTable)
         s = self.sort["usbsongs"]
         pos = {id(t): i for i, t in enumerate(self.usb_order)}
-        self.usb_songs = (sort_rows(self.usb_order, *s, lambda t: (t, None, {"n": pos[id(t)], "fmt": t["fmt"], "cues": int(t["cues"])}))
+        self.usb_songs = (sort_rows(self.usb_order, *s, lambda t: (t, self.usb_an.get(t["path"]), {"n": pos[id(t)], "fmt": t["fmt"], "cues": int(t["cues"])}))
                           if s else list(self.usb_order))
         table.clear(columns=True)
         table.reset()
@@ -161,7 +173,7 @@ class UsbTab:
             self.col(table, label, key, w)
         for i, t in enumerate(self.usb_songs):
             table.add_row(str(pos[id(t)] + 1), t["name"], ", ".join(t["artists"]), t.get("playlist", ""),
-                          f"{t['bpm']:.0f}" if t["bpm"] else "-", t["key"] or "-", cam_cell(t),
+                          f"{t['bpm']:.0f}" if t["bpm"] else "-", best_key(t, self.usb_an.get(t["path"])) or "-", cam_cell(t, self.usb_an.get(t["path"])),
                           mmss(t["duration"]) if t["duration"] else "-", t["fmt"], STATUS["ok"] if t["cues"] else "-", key=str(i))
         self.restore(table, [i for i, t in enumerate(self.usb_songs) if id(t) in keep],
                      next((i for i, t in enumerate(self.usb_songs) if t is cursor), None))

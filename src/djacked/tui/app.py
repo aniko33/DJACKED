@@ -131,7 +131,7 @@ class DjackedApp(DownloaderTab, AnalyzerTab, UsbTab, App):
         # USB Manager: drives shown, open drive/folder, its playlists, songs of the open playlist (sorted view + order)
         self.drive_rows, self.usb_root, self.usb_lists, self.usb_songs, self.usb_order = [], None, [], [], []
         self.usb_nlists = 0  # real playlists on the drive (usb_lists also holds folder-tree nodes)
-        self.usb_meta, self.usb_gen = {}, 0  # song_info per path (tags are slow on USB sticks); stale-worker guard
+        self.usb_meta, self.usb_an, self.usb_gen = {}, {}, 0  # song_info per path (tags are slow on USB sticks); stale-worker guard
 
     def compose(self):
         yield Static(id="head")
@@ -343,7 +343,7 @@ class DjackedApp(DownloaderTab, AnalyzerTab, UsbTab, App):
     def action_select_harmonic(self):
         """c: tracks that mix harmonically with the one under the cursor (Camelot: same number, or ±1 same letter)."""
         tid = self.sort_tid()
-        rows = {"tracks": [(t, None) for t in self.tracks], "usbsongs": [(t, None) for t in self.usb_songs]}.get(
+        rows = {"tracks": [(t, None) for t in self.tracks], "usbsongs": [(t, self.usb_an.get(t["path"])) for t in self.usb_songs]}.get(
             tid) or [(t, a) for _, t, a in self.installed]
         cur = self.query_one(f"#{tid}", SelTable).cursor_row
         if not 0 <= cur < len(rows):

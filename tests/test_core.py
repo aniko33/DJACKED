@@ -212,3 +212,13 @@ def test_usb_scan(tmp_path):
     write_m3u(tmp_path / "new.m3u8", [(s, {"name": s.stem, "artists": ["a"], "duration": 61.4}) for s in songs])
     assert read_m3u(tmp_path / "new.m3u8") == songs
     assert "#EXTINF:61,a - A - x\nHouse/A - x.mp3" in (tmp_path / "new.m3u8").read_text()
+
+
+def test_analyse_rejects_silent_file(tmp_path):
+    import subprocess
+    import pytest
+    from djacked.analysis import analyse
+    f = tmp_path / "silent.flac"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "anullsrc=d=5", str(f)], check=True)
+    with pytest.raises(ValueError, match="silent"):
+        analyse(f)
