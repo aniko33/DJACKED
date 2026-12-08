@@ -76,3 +76,12 @@ def test_estimated_features_are_marked(tmp_path):
     m = mutagen.File(f)
     assert m["ENERGY"] == ["73"] and m["DJACKED_FEATURES"] == ["estimated"] and "VALENCE" not in m
     assert not write_estimated_features(f, {})
+
+
+def test_m3u_only_for_djacked_folders(tmp_path):
+    from djacked.export import write_m3us
+    lib = lib_on_disk(tmp_path)
+    (tmp_path / "Artist" / "Album").mkdir(parents=True)
+    (tmp_path / "Artist" / "Album" / "01.mp3").write_bytes(b"")
+    lib["Artist/Album/01.mp3"] = {"track": {**T, "id": "", "playlist": "Album"}, "analysis": None}  # found on disk
+    assert sorted(p.name for p in write_m3us(lib, tmp_path)) == ["House.m3u8", "Techno.m3u8"]

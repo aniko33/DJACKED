@@ -193,7 +193,11 @@ class DownloaderTab:
         missing = [t for t in tracks if id(t) in self.on_disk and not t["features"]]
         if not missing:
             return {}
-        lib, out = library(self.out), Path(self.out)
+        try:
+            lib, out = library(self.out), Path(self.out)
+        except (OSError, ValueError):  # unreadable library: the estimates are a nice-to-have, the playlist must show
+            log.warning("unreadable library in %s: no local estimates", self.out)
+            return {}
         found = {}
         for t in missing:
             if (f := track_file(out, t)) and (a := (lib.get(f.relative_to(out).as_posix()) or {}).get("analysis")):

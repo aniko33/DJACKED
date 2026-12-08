@@ -25,11 +25,15 @@ def export_all(lib, out_root, xml_path):
 
 
 def write_m3us(lib, out_root):
-    """One extended M3U8 per playlist folder, inside it, named after it (relative paths: the folder can move)."""
+    """One extended M3U8 per playlist folder, inside it, named after it (relative paths: the folder can move).
+    Only folders djacked downloaded into (tracks with a Spotify id): analysing a stick sorted in Artist/Album
+    folders must not drop a playlist into every album."""
     out_root, groups, written = Path(out_root), {}, []
     for key, e in sorted(lib.items()):
         groups.setdefault(folder(key), []).append((out_root / key, e["track"]))
     for name, songs in groups.items():
+        if not any(t.get("id") for _, t in songs):
+            continue
         path = out_root / name / f"{safe(Path(name).name or out_root.resolve().name)}.m3u8"
         write_m3u(path, songs)
         written.append(path)

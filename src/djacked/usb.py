@@ -240,7 +240,7 @@ def copy_songs(songs, src_root, dest_root, playlist=None, tracks=None):
     the drive lacks the space. tracks: {source path: track dict} for the M3U lines."""
     from .library import library, update_library  # usb is imported by library
     plan = copy_plan(songs, src_root, dest_root, playlist)
-    todo = [(s, d) for s, d in plan if not (d.exists() and d.stat().st_size == s.stat().st_size)]
+    todo = {(s, d) for s, d in plan if not (d.exists() and d.stat().st_size == s.stat().st_size)}  # a set: big copies
     need = sum(s.stat().st_size for s, _ in todo)
     if need and need > shutil.disk_usage(dest_root).free:
         raise OSError(f"not enough space on {dest_root}: {need / 1e9:.2f} GB needed, "
