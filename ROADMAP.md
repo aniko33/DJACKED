@@ -74,7 +74,7 @@
 - [x] Show local feature estimates in the Downloader and write them to tags, marked `DJACKED_FEATURES=estimated` (2026-12-08)
 - [ ] Better local features (trained model, e.g. essentia), calibrate on more genres than house (valence/liveness/speechiness unverified on real music): needs a labelled set of real tracks
 - [x] Smarter auto cues: breakdown / drop detection, 8-bar loops on the intro / outro, harmony-aware downbeat (2026-12-08)
-- [ ] Real vocal detection (source separation, e.g. a small ML model): "Vocal" still means "verse-like part"
+- [ ] Real vocal detection (source separation, e.g. a small ML model): "Vocal" still means "verse-like part". Not even a non-ML feasibility check was possible on 2026-12-08: the reachable CC test audio (librosa's examples) has one sung track. Needs annotated data first, e.g. the Jamendo vocal detection corpus (sung / not sung per segment) or MUSDB18 (separate vocal stems give the ground truth), then a check that a cheap detector (REPET-SIM foreground energy in the voice band, or a small pretrained model) beats "loudest repeating part" on DJ music
 - [x] Write cues into the file tags too (Serato Markers2: mp3/aiff/wav GEOB, flac, m4a) — not yet checked in Serato
 - [ ] Open a cue-tagged file in Serato / Mixxx and check positions + colours (the format is now checked against an independent reader written from the serato-tags notes, tests/test_tags.py)
 - [x] Optional loudness normalization: ReplayGain tags from EBU R128 (`--replaygain`, setting) (2026-12-08)
