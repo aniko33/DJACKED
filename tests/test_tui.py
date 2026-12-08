@@ -153,3 +153,18 @@ def test_usb_copy_and_add_to_m3u(tmp_path):
                 assert [ln for ln in (src / "set.m3u8").read_text().splitlines() if not ln.startswith("#")] == [
                     "House/A - x.mp3", "House/B - y.mp3"]
     asyncio.run(run())
+
+
+def test_analyzer_filter_matching_nothing_says_so(tmp_path):
+    (tmp_path / "PL").mkdir()
+    (tmp_path / "PL" / "A - x.mp3").write_bytes(b"")
+
+    async def run():
+        app = DjackedApp(None, str(tmp_path), "mp3", None, 1)
+        async with app.run_test(size=(140, 40)) as pilot:
+            await pilot.press("2")
+            await pilot.pause(0.5)
+            app.set_filter("atable", "nothing-like-this")
+            await pilot.pause(0.2)
+            assert not app.installed and "matches the filter" in str(app.query_one("#ainfo").render())
+    asyncio.run(run())

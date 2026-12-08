@@ -108,7 +108,11 @@ class AnalyzerTab:
         """Analyzer panel for one row: grid and hot cues."""
         info = self.query_one("#ainfo", Static)
         if row is None or not 0 <= row < len(self.installed):
-            info.update(f"\n[{DIM}]no downloads yet in {escape(str(Path(self.out).resolve()))}: use the downloader tab (1)[/]")
+            if self.ainstalled and self.filters["atable"]:  # songs are there, the filter hides them all
+                info.update(f"\n[{DIM}]no song matches the filter “{escape(self.filter_text['atable'])}”: "
+                            "ctrl+f to change it, empty clears[/]")
+            else:
+                info.update(f"\n[{DIM}]no downloads yet in {escape(str(Path(self.out).resolve()))}: use the downloader tab (1)[/]")
             return
         key, t, a = self.installed[row]
         if a:
