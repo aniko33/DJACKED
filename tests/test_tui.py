@@ -195,3 +195,26 @@ def test_settings_refuses_a_file_as_download_folder(tmp_path, monkeypatch):
             assert type(app.screen).__name__ == "SettingsScreen"
             assert "is a file" in str(app.screen.query_one("#spath").render())
     asyncio.run(run())
+
+
+def test_settings_export_folder_must_be_a_folder(tmp_path, monkeypatch):
+    """An existing folder is the normal export setting (rekordbox.xml goes inside it); a file is refused."""
+    import djacked.util as util
+    (tmp_path / "usb").mkdir()
+    (tmp_path / "song.mp3").write_bytes(b"x")
+
+    async def run():
+        app = DjackedApp(None, str(tmp_path), "mp3", None, 1)
+        async with app.run_test(size=(150, 40)) as pilot:
+            await pilot.press("equals_sign")
+            await pilot.pause(0.3)
+            app.screen.query_one("#sexport").value = str(tmp_path / "song.mp3")
+            app.screen.query_one("#save").press()
+            await pilot.pause(0.3)
+            assert "is a file" in str(app.screen.query_one("#spath").render())
+            app.screen.query_one("#sexport").value = str(tmp_path / "usb")
+            app.screen.query_one("#save").press()
+            await pilot.pause(0.3)
+            assert type(app.screen).__name__ != "SettingsScreen"
+            assert util.settings()["export"] == str(tmp_path / "usb")
+    asyncio.run(run())

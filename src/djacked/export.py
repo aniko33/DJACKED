@@ -33,7 +33,7 @@ def playlist_groups(lib, out_root):
     groups = {}
     for key, e in sorted(lib.items()):
         groups.setdefault(folder(key), []).append((Path(out_root) / key, e["track"]))
-    return {(Path(name).name or Path(out_root).resolve().name): [f for f, _ in songs]
+    return {(name.replace("/", "-") or Path(out_root).resolve().name): [f for f, _ in songs]  # full path: 2024/Set ≠ 2025/Set
             for name, songs in groups.items() if any(t.get("id") for _, t in songs)}
 
 
@@ -106,10 +106,10 @@ def write_nml(lib, out_root, path):
         if (mk := nml_key(t, a)) is not None:
             ET.SubElement(entry, "MUSICAL_KEY", VALUE=str(mk))
         if a.get("tempo"):  # Traktor has one tempo per track: first marker, the track's (main) BPM
-            start, _ = a["tempo"][0]
+            start, first_bpm = a["tempo"][0]
             grid = ET.SubElement(entry, "CUE_V2", NAME="AutoGrid", DISPL_ORDER="0", TYPE=NML_TYPES["grid"],
                                  START=f"{start * 1000:.6f}", LEN="0.000000", REPEATS="-1", HOTCUE="-1")
-            ET.SubElement(grid, "GRID", BPM=f"{bpm:.6f}")
+            ET.SubElement(grid, "GRID", BPM=f"{first_bpm:.6f}")  # the grid starts on the first piece
         for n, (start, lab) in enumerate(a.get("cues", [])):
             ET.SubElement(entry, "CUE_V2", NAME=lab, DISPL_ORDER="0", TYPE=NML_TYPES["cue"], START=f"{start * 1000:.6f}",
                           LEN="0.000000", REPEATS="-1", HOTCUE=str(n))

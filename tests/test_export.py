@@ -130,3 +130,17 @@ def test_replaygain_later_measures_without_reanalysing(tmp_path):
     assert mutagen.File(f)["REPLAYGAIN_TRACK_GAIN"][0].endswith(" dB")
     saved = json.loads((tmp_path / "djacked-library.json").read_text())
     assert saved["PL/A - x.flac"]["analysis"]["loudness"]  # kept for the Analyzer and the next run
+
+
+def test_same_folder_name_twice_keeps_both_crates(tmp_path):
+    from djacked.export import playlist_groups
+    lib = {"2024/Set/a.mp3": {"track": T}, "2025/Set/b.mp3": {"track": T}}
+    assert sorted(playlist_groups(lib, tmp_path)) == ["2024-Set", "2025-Set"]
+
+
+def test_traktor_grid_uses_the_first_tempo_piece(tmp_path):
+    lib = lib_on_disk(tmp_path)
+    lib["House/A - Song.mp3"]["analysis"] = {**A, "bpm": 121.0, "tempo": [[0.25, 118.0], [60.0, 124.0]]}
+    export_all(lib, tmp_path, tmp_path / "rekordbox.xml")
+    grid = ET.parse(tmp_path / "collection.nml").getroot().find("COLLECTION/ENTRY/CUE_V2/GRID")
+    assert grid.get("BPM") == "118.000000"  # was the median 121: drifts off the 118 BPM piece

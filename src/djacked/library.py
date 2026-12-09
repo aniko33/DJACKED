@@ -161,6 +161,8 @@ def analyse_files(entries, out_root, progress=None, force=False, tags=True, repl
         if tags and replaygain and not (stop is not None and stop.is_set()):  # analysed earlier: measure the loudness if that analysis skipped it, write the tags
             measured = {}
             for k, _ in entries:
+                if stop is not None and stop.is_set():  # quitting: each file is a full decode
+                    break
                 if k in done or not (a := (lib.get(k) or {}).get("analysis")):
                     continue
                 try:

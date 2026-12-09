@@ -246,7 +246,7 @@ HELP = [  # (section, [(keys, what)]); keep in step with the BINDINGS in app.py 
                      ("r", "look for drives again"), ("u", "use it as download + export folder"), ("↑↓ playlists", "show that playlist's songs"),
                      ("enter playlists", "fold / unfold a folder"), ("p", "new M3U from the selected songs")]),
     ("analyzer", [("↑↓ playlists", "show only that playlist's songs"), ("A", "analyse: grid, key, hot cues"),
-                  ("x", "export rekordbox.xml"), ("p", "re-pick this song's source"),
+                  ("x", "export: rekordbox.xml, collection.nml, .m3u8 per playlist (+ Serato crates if on)"), ("p", "re-pick this song's source"),
                   ("X", "remove duplicates: keep one format")]),
     ("vim keys (settings › keys)", [("j · k", "down · up (5j = 5 rows)"), ("gg · G", "first · last row (5G = row 5)"),
                                     ("ctrl+d · ctrl+u", "half a page down · up"), ("V", "visual range: j/k select, V/esc ends"),
@@ -443,8 +443,8 @@ class SettingsScreen(ModalScreen):
             if Path(out).expanduser().exists() and not Path(out).expanduser().is_dir():
                 self.query_one("#spath", Static).update(f"✘ the download folder is a file: {escape(out)}")
                 return
-            if export and Path(export).expanduser().is_dir():
-                self.query_one("#spath", Static).update(f"✘ the rekordbox xml path is a folder: {escape(export)}")
+            if export and Path(export).expanduser().exists() and not Path(export).expanduser().is_dir():
+                self.query_one("#spath", Static).update(f"✘ the export folder is a file: {escape(export)}")
                 return
             self.dismiss({**settings(), "format": self.query_one("#sfmt", Select).value, "out": out,
                           "export": self.query_one("#sexport", Input).value.strip(),

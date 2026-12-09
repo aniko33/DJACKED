@@ -101,6 +101,8 @@ def best_tempo(kick, fps, guesses, multiples=(1, 2, 0.5, 1.5, 2 / 3)):
         if abs(z[i]) > best[0]:
             best = (abs(z[i]), bpms[i], z[i])
     _, bpm, z = best
+    if bpm is None:  # no candidate (empty tempo scan): callers fall back to the tracked beats
+        return None, None
     period = 60 / bpm
     return bpm, (-np.angle(z) / (2 * np.pi) * period) % period
 
@@ -225,9 +227,11 @@ def structure(y, bpm_hint=None):
     # Constant grid (like DJ software) when the kick sits on it through the track. The beat tracker's beats can't
     # judge this: it bends them towards its own first guess, so a better tempo (often Spotify's) would always lose.
     bpm, first = best_tempo(kick, fps, [float(np.atleast_1d(tracked)[0]), bpm_hint])
-    period = 60 / bpm
-    hits = on_beat(kick, fps, first, period)  # judged on the same (early) envelope the phase came from
-    steady = np.mean(np.array(hits) >= 0.3) >= 0.85
+    steady = False
+    if bpm:  # None when no guess times a multiple lands in 70-180 BPM
+        period = 60 / bpm
+        hits = on_beat(kick, fps, first, period)  # judged on the same (early) envelope the phase came from
+        steady = np.mean(np.array(hits) >= 0.3) >= 0.85
     if not steady:  # rescue: without a (right) Spotify BPM the true tempo may be no candidate at all when the
         # tracker is >2 % off (a steady 126 BPM track came out 123 BPM with a 3-piece grid). Try the strongest
         # pulse rates of a guess-free scan, but only keep one the kick sits on clearly (70 %, not 30 %): sparse

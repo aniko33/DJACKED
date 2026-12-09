@@ -304,7 +304,7 @@ class DjackedApp(DownloaderTab, AnalyzerTab, UsbTab, App):
                 return
             self.out = cfg["out"]
             if self.tracks:
-                self.show(self.title_, self.tracks, self.multi)  # ✔ marks for the new folder
+                self.show(self.title_, self.order, self.multi)  # ✔ marks (order: the full list, tracks may be filtered) for the new folder
             if self.query_one("#tabs", TabbedContent).active == "analyzer":
                 self.refresh_analyzer()
             if self.query_one("#tabs", TabbedContent).active == "usb":
