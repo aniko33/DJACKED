@@ -28,20 +28,40 @@ downloads/
 
 ## See it in action
 
-![Filter, harmonic matches and selection in the TUI](docs/media/djacked_tui_tour.gif)
+![Filter, harmonic matches and selection in the TUI](showcase/djacked_tui_tour.gif)
+
+### Download a whole playlist in one command
+![DJACKED downloading a playlist](showcase/djacked_download.gif)
+
+<sub>Illustrative recording with example song names. Videos: [download](showcase/djacked_download.mp4) · [TUI tour](showcase/djacked_tui_tour.mp4)</sub>
+
+### Analyse a folder: beat grid, key (Camelot), hot cues
+![djacked analyze](showcase/cli_analyze.png)
+
+### Search and download a single track
+![djacked search](showcase/cli_search.png)
 
 ### Analyzer: beat grid, key, loudness, loops, hot cues (breakdown / drop)
-![Analyzer](docs/media/analyzer.png)
+![Analyzer](showcase/analyzer.png)
+
+### Downloader
+![Downloader](showcase/downloader.png)
 
 ### Filter any table: `bpm:120-128 key:8A~`
-![Filter](docs/media/filter.png)
+![Filter](showcase/filter.png)
 
 ### USB Manager: rekordbox playlists read from the stick
-![USB Manager](docs/media/usb_rekordbox.png)
+![USB Manager](showcase/usb_rekordbox.png)
 
 | Settings (theme, vim keys, ReplayGain) | `contrast` theme |
 |---|---|
-| ![Settings](docs/media/settings.png) | ![Contrast theme](docs/media/theme_contrast.png) |
+| ![Settings](showcase/settings.png) | ![Contrast theme](showcase/theme_contrast.png) |
+
+Press `h` in the TUI for every key, or run `djacked -h`:
+
+| TUI help | CLI help |
+|---|---|
+| ![TUI help](showcase/help.png) | ![CLI help](showcase/cli_help.png) |
 
 ## Features
 
