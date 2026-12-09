@@ -44,11 +44,11 @@
 
 - [x] 0.2.3 (2026-12-09): export picker on `x` / `analyze --export` (rekordbox.xml, Traktor NML, M3U8, Serato crates, DJACKED profile), DJACKED profile = analyses + settings to carry to another computer (`djacked import`, settings › import), *windows paths* setting / `--windows` for exports used on a Windows PC, USB folder names with `/` on Windows (failing test on the Windows CI)
 
-## ROADMAP to 0.2.3 — verify and fix (real software, hardware, platforms)
+## ROADMAP to 0.2.4 — verify and fix (real software, hardware, platforms)
 Things the test suite can't prove: each needs the real program, device or account. Tick them once tried by hand.
 
 **CI and builds**
-- [x] First run of the tests workflow (`tests.yml`): Linux and macOS green; Windows had 1 failure (`usb.scan` folder names with `\`), fixed in 0.2.3 — re-check that run
+- [x] First run of the tests workflow (`tests.yml`): Linux and macOS green; Windows had 1 failure (`usb.scan` folder names with `\`), fixed in 0.2.3, all three green on the 0.2.3 commit
 - [ ] First run of the build workflow (AppImage + Windows .exe): check both artifacts start, the TUI works in Windows Terminal, analysis (spawn) works on Windows, ctrl+c/ctrl+v, USB sticks listed with their label. Linux PyInstaller onedir with the workflow's flags built and smoke-tested locally on 2026-12-08 (CSS bundled for the themes, `analyze` with worker processes and the bundled ffmpeg, TUI driven in a pseudo-terminal: tabs, filter, quit)
 - [ ] AppImage and Windows `.exe` from the build workflow start, TUI works (Windows Terminal), analysis with `spawn` on Windows, ctrl+c / ctrl+v, paste of a link
 
