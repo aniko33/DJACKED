@@ -26,6 +26,23 @@ downloads/
     └── ...
 ```
 
+## See it in action
+
+![Filter, harmonic matches and selection in the TUI](docs/media/djacked_tui_tour.gif)
+
+### Analyzer: beat grid, key, loudness, loops, hot cues (breakdown / drop)
+![Analyzer](docs/media/analyzer.png)
+
+### Filter any table: `bpm:120-128 key:8A~`
+![Filter](docs/media/filter.png)
+
+### USB Manager: rekordbox playlists read from the stick
+![USB Manager](docs/media/usb_rekordbox.png)
+
+| Settings (theme, vim keys, ReplayGain) | `contrast` theme |
+|---|---|
+| ![Settings](docs/media/settings.png) | ![Contrast theme](docs/media/theme_contrast.png) |
+
 ## Features
 
 - 🎵 **Any playlist, any length** — public playlists without an account; your private playlists and **Liked Songs** with a free account
