@@ -55,8 +55,11 @@ class DjackedApp(DownloaderTab, AnalyzerTab, UsbTab, App):
         Binding("x", "export", "export"),
         Binding("s", "sort(1)", "sort"),
         Binding("f", "cycle_format(1)", "format"),
-        Binding("l", "login", "login"),
-        Binding("h", "help", "help"),
+        # vim keys (settings): h/l/j move in the tables, so the footer shows ? and L instead (std = standard only)
+        Binding("l", "login('std')", "login"),
+        Binding("L", "login('vim')", "login"),
+        Binding("h", "help('std')", "help"),
+        Binding("question_mark", "help('vim')", "help"),
         Binding("q", "ask_quit", "quit"),
         Binding("p", "repick", "re-pick source", show=False),
         Binding("X", "dedupe", "remove duplicates", show=False),
@@ -68,8 +71,8 @@ class DjackedApp(DownloaderTab, AnalyzerTab, UsbTab, App):
         Binding("right_square_bracket", "direction(True)", "descending", show=False),
         Binding("ctrl+s", "unsort", "unsort", show=False),
         Binding("F", "cycle_format(-1)", "format back", show=False),
-        Binding("j", "jobs(1)", "parallel", show=False),
-        Binding("J", "jobs(-1)", "fewer parallel", show=False),
+        Binding("j", "jobs(1, 'std')", "parallel", show=False),
+        Binding("J", "jobs(-1, 'std')", "fewer parallel", show=False),
         Binding("equals_sign", "settings", "settings", show=False),
         Binding("ctrl+f", "filter", "filter", show=False),
         Binding("question_mark", "help", "help", show=False),
@@ -89,6 +92,9 @@ class DjackedApp(DownloaderTab, AnalyzerTab, UsbTab, App):
         if action == "stop" and not self.ctl:
             return False
         if action == "login" and self.login:
+            return False
+        mode = parameters[-1] if parameters and parameters[-1] in ("std", "vim") else None
+        if mode and (mode == "vim") != self.vim or action == "tab" and self.vim:  # vim: digits are counts, gt/gT
             return False
         for name, actions in (("downloader", self.DOWNLOADER), ("analyzer", self.ANALYZER), ("usb", self.USB)):
             if action in actions:
@@ -272,7 +278,7 @@ class DjackedApp(DownloaderTab, AnalyzerTab, UsbTab, App):
             event.table.border_title = f"browser · {n} sel · ⏎ load" if n else f"browser · {len(self.library)}"
 
     # --- account / browser ---
-    def action_login(self):
+    def action_login(self, mode=None):
         self.push_screen(LoginScreen(), self.login_done)
 
     def login_done(self, result):
@@ -295,6 +301,7 @@ class DjackedApp(DownloaderTab, AnalyzerTab, UsbTab, App):
         save_settings(cfg)
         self.fmt = cfg["format"]
         self.vim = cfg.get("keys") == "vim"
+        self.refresh_bindings()  # footer: h / l or ? / L
         self.render_format()
         if theme_changed:
             saved += " · the new theme shows after a restart"
@@ -407,7 +414,7 @@ class DjackedApp(DownloaderTab, AnalyzerTab, UsbTab, App):
         """ctrl+s: back to # order."""
         self.apply_sort(self.sort_tid(), None)
 
-    def action_help(self):
+    def action_help(self, mode=None):
         self.push_screen(HelpScreen())
 
     def apply_sort(self, tid, sort):

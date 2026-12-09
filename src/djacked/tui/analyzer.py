@@ -132,16 +132,41 @@ class AnalyzerTab:
                     f"[{DIM}]hot cue letters:[/] {legend}")
 
     def action_analyse(self, xml=False):
-        """A: analyse what's missing; if nothing is missing, re-analyse them all. x (xml=True) never re-analyses."""
-        if self.installed and not self.exporting:
-            selected = sorted(self.query_one("#atable", SelTable).selected)
-            rows = selected or list(range(len(self.installed)))
-            scope = f"{len(rows)} selected" if selected else f"all {len(rows)} songs"
-            force = not xml and all((self.installed[r][2] or {}).get("version") == VERSION for r in rows)
-            self.exporting = True
-            self.busy(True)
-            self.head()
-            self.analyse_rows(rows, xml, force, scope)
+        """A: analyse what has no analysis; songs that have one (older version, or all of them when nothing is
+        missing) are re-analysed only after a yes in a pop-up. x (xml=True) analyses only what has none, then exports."""
+        if not self.installed or self.exporting:
+            return
+        selected = sorted(self.query_one("#atable", SelTable).selected)
+        rows = selected or list(range(len(self.installed)))
+        scope = f"{len(rows)} selected" if selected else f"all {len(rows)} songs"
+        def part(some):  # the message names what actually runs
+            return scope if len(some) == len(rows) else plural(len(some), "song")
+        if xml:
+            return self.start_analysis(rows, True, False, scope)
+        missing = [r for r in rows if not self.installed[r][2]]
+        redo = [r for r in rows if (self.installed[r][2] or {}).get("version") != VERSION and r not in missing]
+        redo = redo or ([] if missing else rows)  # all analysed and current: A means "do them again"
+        if not redo:
+            return self.start_analysis(missing, False, False, part(missing))
+        why = ("analysed by an older version of djacked" if any((self.installed[r][2] or {}).get("version") != VERSION
+                                                              for r in redo) else "already analysed")
+        body = (f"Re-analyse {plural(len(redo), 'song')} ({why})?\nTheir beat grid and hot cues are replaced, "
+                f"in djacked's library and in the files' Serato cues.")
+        if missing:
+            body += f"\n{plural(len(missing), 'song')} without an analysis are analysed either way."
+        def answered(yes):
+            todo = sorted(missing + redo) if yes else missing
+            if todo:
+                self.start_analysis(todo, False, True, part(todo))
+            else:
+                self.say("nothing re-analysed")
+        self.push_screen(ConfirmScreen("re-analyse", body), answered)
+
+    def start_analysis(self, rows, xml, force, scope):
+        self.exporting = True
+        self.busy(True)
+        self.head()
+        self.analyse_rows(rows, xml, force, scope)
 
     def action_export(self):
         self.action_analyse(xml=True)
@@ -159,7 +184,7 @@ class AnalyzerTab:
         try:
             entries = [self.installed[r][:2] for r in rows]
             lib, failed = analyse_files(entries, self.out, progress, force, replaygain=bool(settings().get("replaygain")),
-                                         stop=self.stopping)
+                                         stop=self.stopping, old=not xml)
             for r in rows:
                 key, t, _ = self.installed[r]
                 self.installed[r] = (key, t, (lib.get(key) or {}).get("analysis"))

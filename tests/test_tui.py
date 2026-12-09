@@ -218,3 +218,61 @@ def test_settings_export_folder_must_be_a_folder(tmp_path, monkeypatch):
             assert type(app.screen).__name__ != "SettingsScreen"
             assert util.settings()["export"] == str(tmp_path / "usb")
     asyncio.run(run())
+
+
+def footer_keys(app):
+    return {k for k, b in app.screen.active_bindings.items() if b.binding.show and b.enabled}
+
+
+def test_vim_mode_shows_the_keys_that_work(tmp_path):
+    """Vim mode: h/l/j move, so the footer and help show ? and L; digits don't switch tabs, gt does (empty table too)."""
+    async def body(app, pilot):
+        assert {"question_mark", "L"} <= footer_keys(app) and not {"h", "l"} & footer_keys(app)
+        await pilot.press("question_mark")
+        await pilot.pause(0.2)
+        assert type(app.screen).__name__ == "HelpScreen" and "gt · gT" in str(app.screen.query("Static")[0].render())
+        await pilot.press("escape", "h", "j", "2")
+        await pilot.pause(0.2)
+        assert type(app.screen).__name__ == "Screen" and app.jobs == 1
+        assert app.query_one("#tabs", TabbedContent).active == "downloader"
+        app.query_one("#atable").focus()  # an empty table
+        await pilot.press("g", "t")
+        await pilot.pause(0.2)
+        assert app.query_one("#tabs", TabbedContent).active != "downloader"
+    run_app(tmp_path, body, vim=True)
+
+
+def test_standard_mode_footer(tmp_path):
+    async def body(app, pilot):
+        assert {"h", "l"} <= footer_keys(app) and not {"question_mark", "L"} & footer_keys(app)
+        await pilot.press("question_mark")  # still works, just not in the footer
+        await pilot.pause(0.2)
+        assert type(app.screen).__name__ == "HelpScreen"
+    run_app(tmp_path, body, vim=False)
+
+
+def test_reanalysis_asks_and_export_never_reanalyses(tmp_path):
+    from djacked.analysis import VERSION
+    t = {"name": "x", "artists": ["a"], "bpm": 0, "key": "", "features": {}}
+    runs = []
+
+    async def run():
+        app = DjackedApp(None, str(tmp_path), "mp3", None, 1)
+        async with app.run_test(size=(150, 40)) as pilot:
+            app.start_analysis = lambda rows, xml, force, scope: runs.append((rows, xml))
+            app.installed = [("a.mp3", t, None), ("b.mp3", t, {"version": VERSION}), ("c.mp3", t, {"version": 1})]
+            app.action_export()  # x: no pop-up, the export path (analyse_files(old=False)) handles it
+            assert runs.pop() == ([0, 1, 2], True) and type(app.screen).__name__ == "Screen"
+            for answer, want in (("n", [0]), ("y", [0, 2])):  # c.mp3 is old: asked; a.mp3 has none: always done
+                app.action_analyse()
+                await pilot.pause(0.2)
+                assert type(app.screen).__name__ == "ConfirmScreen"
+                await pilot.press(answer)
+                await pilot.pause(0.2)
+                assert runs.pop() == (want, False)
+            app.installed = [("b.mp3", t, {"version": VERSION})]
+            app.action_analyse()  # all current: A means do them again, after a yes
+            await pilot.pause(0.2)
+            await pilot.press("n")
+            assert not runs
+    asyncio.run(run())

@@ -37,19 +37,18 @@
   - USB Manager: rekordbox `export.pdb` playlists (dependency-free reader; row counts checked on a real 3886-track export from rekordcrate's test data), `C` copy songs / playlists to a drive (analyses and playlist come along), `m` add to an existing M3U
   - `djacked sync`: every playlist of the library (or a saved list), only new tracks, removed tracks reported never deleted
   - Docs: ReccoBeats in the FAQ (what leaves the computer), `.python-version` = oldest supported Python (3.12, like the builds)
+- [x] Create the GitHub repo: done (github.com/aniko33/DJACKED); decide whether to publish fresh screenshots (current ones show personal playlists)
+- [x] 3/4 music: conservative meter detection from harmonic rhythm, bars of 3 for cues / loops, `Metro="3/4"` in rekordbox.xml (2026-12-08 night; checked on one real waltz, all 4/4 tracks unchanged). More real 3/4 and 6/8 examples would help tune it
+- [x] ~~pytest: `fields()` and `tag()` per format~~ (tests/test_tags.py)
+- [x] 0.2.2 (2026-12-09): roadmap pass merged (see above), review fixes (export folder setting, tempo without candidates, quit stops ReplayGain, filter kept on settings change, Serato crate names, Traktor grid BPM), `x` export never re-analyses (only songs with no analysis), `A` asks before re-analysing, vim mode: footer / help show `?` `L` `+` `-` `gt`, `h`/`l`/`j`/digits never run their standard action, `gt` on empty tables; tests use their own settings file
 
-## Next (verify / fix)
+## ROADMAP to 0.2.3 — verify and fix (real software, hardware, platforms)
+Things the test suite can't prove: each needs the real program, device or account. Tick them once tried by hand.
+
+**CI and builds**
 - [ ] First run of the new tests workflow (`tests.yml`: pytest on Linux / Windows / macOS): it runs the whole suite on the two systems this was never tried on
 - [ ] First run of the build workflow (AppImage + Windows .exe): check both artifacts start, the TUI works in Windows Terminal, analysis (spawn) works on Windows, ctrl+c/ctrl+v, USB sticks listed with their label. Linux PyInstaller onedir with the workflow's flags built and smoke-tested locally on 2026-12-08 (CSS bundled for the themes, `analyze` with worker processes and the bundled ffmpeg, TUI driven in a pseudo-terminal: tabs, filter, quit)
-- [x] Create the GitHub repo: done (github.com/aniko33/DJACKED); decide whether to publish fresh screenshots (current ones show personal playlists)
-- [ ] Check auto-cue quality on **real** music of more genres: the synthetic bench (`tests/bench_genres.py`) now covers house, techno, deep house, hip-hop with swing, pop, DnB and an arranged house track with breakdown / drop; re-check the 29 real house tracks of the 2026-12-06 review (grid within 35 ms on 26) after the downbeat change, and live recordings
-- [ ] Section boundaries can land a phrase off when parts differ mostly in the drums (QA 2026-12-08): the same synthetic track gave the outro at bar 32 as MP3 / M4A, bar 36 as WAV / FLAC / AIFF, and no intro / outro as Opus / WebM (the raw timbre + harmony boundary sat at bar 33 vs 35, and the 4-bar snap rounded them apart). Tried: move a boundary to the phrase within ±8 bars with the strongest 4-bar change in kick drive + loudness when 2x stronger. It fixed all 7 formats and kept the bench, but changed the sections of 4 of the 7 real recordings (ragtime, waltz, two classical pieces: low piano / string notes count as "kick" below 150 Hz), unverifiably, so it wasn't applied. Needs real dance tracks with annotated phrase starts (e.g. Harmonix Set annotations + the audio) to tune it, or to limit it to tracks whose kick is four-on-the-floor
-- [x] 3/4 music: conservative meter detection from harmonic rhythm, bars of 3 for cues / loops, `Metro="3/4"` in rekordbox.xml (2026-12-08 night; checked on one real waltz, all 4/4 tracks unchanged). More real 3/4 and 6/8 examples would help tune it
-- [ ] DnB without Spotify's BPM still gets 130.5 (¾ of 174): the first grid path accepts it at 30 % kick-on-beat. Measured, not applied: the share of the full onset energy on that grid's beats is 0.21 for the synthetic DnB, but only 0.33 / 0.37 on real steady tracks (pop, ragtime) and ≥0.51 on the rest, so a "prefer the onset tempo below 0.25-0.35" rule has too thin a margin without real DnB and house to check it on (downloads from Spotify carry the BPM and are fine)
-- [x] ~~pytest: `fields()` and `tag()` per format~~ (tests/test_tags.py)
-
-## Field tests (real software, hardware and music)
-Things the test suite can't prove: each needs the real program, device or account. Tick them once tried by hand.
+- [ ] AppImage and Windows `.exe` from the build workflow start, TUI works (Windows Terminal), analysis with `spawn` on Windows, ctrl+c / ctrl+v, paste of a link
 
 **DJ software**
 - [ ] rekordbox: import `rekordbox.xml` → tracks load, grid sits on the beat, hot cues on phrase starts, memory loops on intro / outro, `Metro="3/4"` on waltzes
@@ -66,20 +65,30 @@ Things the test suite can't prove: each needs the real program, device or accoun
 - [ ] A CDJ / standalone player reads the copied folders and the M3U8 playlists
 - [ ] USB Manager reads `export.pdb` playlists from a stick exported by the user's own rekordbox
 
-**Analysis on real music** (by ear, against the DJ software's own grid)
-- [ ] Grid and downbeat on real house / techno (re-check the 29 tracks of 2026-12-06 after the downbeat change)
-- [ ] Hip-hop, DnB, breakbeat, garage, live recordings: constant vs dynamic grid, tempo without Spotify's BPM (local files)
-- [ ] 3/4 and 6/8 tracks: meter detection, bars of 3
-- [ ] Section labels and Breakdown / Drop cues land where a DJ would put them
-- [ ] Key detection on house / techno (only checked on pop so far)
-- [ ] Local feature estimates (energy, danceability, valence, liveness, speechiness) look sensible outside house
-
-**Platforms and accounts**
-- [ ] AppImage and Windows `.exe` from the build workflow start, TUI works (Windows Terminal), analysis with `spawn` on Windows, ctrl+c / ctrl+v, paste of a link
+**Accounts, downloads, TUI**
 - [ ] `djacked sync` on the real library over a few days: only new tracks, removed ones reported
 - [ ] Interactive `djacked login` prompt typed by a human; expired-login message after the `sp_dc` cookie expires
 - [ ] Very long pause of a download (YouTube may drop the connection)
 - [ ] Download matching on a large real playlist: share of official audio vs wrong versions
+- [ ] Vim keys by hand in a real terminal (tmux too): footer shows `?` / `L`, `gt`/`gT` on every tab, counts
+- [ ] Re-analysis pop-up and export without re-analysis on the real library (old VERSION 4 analyses)
+- [ ] pytest for two review fixes without a test yet: quitting during the ReplayGain pass, changing the download folder with a filter on
+
+## ROADMAP to 0.3.0 — analysis on real music
+(by ear, against the DJ software's own grid; the synthetic bench `tests/bench_genres.py` only catches regressions)
+
+- [ ] Check auto-cue quality on **real** music of more genres: the synthetic bench (`tests/bench_genres.py`) now covers house, techno, deep house, hip-hop with swing, pop, DnB and an arranged house track with breakdown / drop; re-check the 29 real house tracks of the 2026-12-06 review (grid within 35 ms on 26) after the downbeat change, and live recordings
+- [ ] Grid and downbeat on real house / techno (re-check the 29 tracks of 2026-12-06 after the downbeat change)
+- [ ] Hip-hop, DnB, breakbeat, garage, live recordings: constant vs dynamic grid, tempo without Spotify's BPM (local files)
+- [ ] DnB without Spotify's BPM still gets 130.5 (¾ of 174): the first grid path accepts it at 30 % kick-on-beat. Measured, not applied: the share of the full onset energy on that grid's beats is 0.21 for the synthetic DnB, but only 0.33 / 0.37 on real steady tracks (pop, ragtime) and ≥0.51 on the rest, so a "prefer the onset tempo below 0.25-0.35" rule has too thin a margin without real DnB and house to check it on (downloads from Spotify carry the BPM and are fine)
+- [ ] 3/4 and 6/8 tracks: meter detection, bars of 3
+- [ ] Section labels and Breakdown / Drop cues land where a DJ would put them
+- [ ] Section boundaries can land a phrase off when parts differ mostly in the drums (QA 2026-12-08): the same synthetic track gave the outro at bar 32 as MP3 / M4A, bar 36 as WAV / FLAC / AIFF, and no intro / outro as Opus / WebM (the raw timbre + harmony boundary sat at bar 33 vs 35, and the 4-bar snap rounded them apart). Tried: move a boundary to the phrase within ±8 bars with the strongest 4-bar change in kick drive + loudness when 2x stronger. It fixed all 7 formats and kept the bench, but changed the sections of 4 of the 7 real recordings (ragtime, waltz, two classical pieces: low piano / string notes count as "kick" below 150 Hz), unverifiably, so it wasn't applied. Needs real dance tracks with annotated phrase starts (e.g. Harmonix Set annotations + the audio) to tune it, or to limit it to tracks whose kick is four-on-the-floor
+- [ ] Key detection on house / techno (only checked on pop so far)
+- [ ] Local feature estimates (energy, danceability, valence, liveness, speechiness) look sensible outside house
+- [ ] Engine DJ database export: no Python reader exists to check one against (libdjinterop is C++), the SQLite schema changes between Engine versions and it would mean writing into the user's Engine library. Engine DJ imports Serato libraries (now with crates, cues and loops) and M3U meanwhile
+- [ ] Better local features (trained model, e.g. essentia), calibrate on more genres than house (valence/liveness/speechiness unverified on real music): needs a labelled set of real tracks
+- [ ] Real vocal detection (source separation, e.g. a small ML model): "Vocal" still means "verse-like part". Not even a non-ML feasibility check was possible on 2026-12-08: the reachable CC test audio (librosa's examples) has one sung track. Needs annotated data first, e.g. the Jamendo vocal detection corpus (sung / not sung per segment) or MUSDB18 (separate vocal stems give the ground truth), then a check that a cheap detector (REPET-SIM foreground energy in the voice band, or a small pretrained model) beats "loudest repeating part" on DJ music
 
 ## Later (ideas)
 - [x] Vim keys (settings › keys): `j`/`k`, counts, `gg`/`G`, `ctrl+d`/`ctrl+u`, `V` visual range, `/` filter, `gt`/`gT` tabs; `+`/`-`, `?`, `L` for parallel / help / login (2026-12-08)
@@ -98,13 +107,10 @@ Things the test suite can't prove: each needs the real program, device or accoun
 - [x] Refit column widths on terminal resize; keep selection across cache refresh (2026-12-08)
 - [x] M3U playlist alongside the files, Traktor (NML) export (2026-12-08)
 - [x] Serato crates (opt-in: `analyze --serato-crates`, setting, `C` copies): `djacked%%<playlist>.crate` in the `_Serato_` library of the drive the files are on (or `~/Music/_Serato_`), paths drive-relative as serato-tools documents them; only where a `_Serato_` folder exists, Serato's database and other crates untouched; read back by serato-tools in the tests (2026-12-08 night). Hot cues now also carry the intro / outro loops as Serato saved loops
-- [ ] Engine DJ database export: no Python reader exists to check one against (libdjinterop is C++), the SQLite schema changes between Engine versions and it would mean writing into the user's Engine library. Engine DJ imports Serato libraries (now with crates, cues and loops) and M3U meanwhile
 - [x] Download all playlists in one go (TUI: `a` + `enter` + `d` in the browser) and `djacked sync` that only fetches new tracks (2026-12-08)
 - [x] Local estimate of all six DJ features in the analysis when ReccoBeats has no data (Analyzer, grey italic)
 - [x] Show local feature estimates in the Downloader and write them to tags, marked `DJACKED_FEATURES=estimated` (2026-12-08)
-- [ ] Better local features (trained model, e.g. essentia), calibrate on more genres than house (valence/liveness/speechiness unverified on real music): needs a labelled set of real tracks
 - [x] Smarter auto cues: breakdown / drop detection, 8-bar loops on the intro / outro, harmony-aware downbeat (2026-12-08)
-- [ ] Real vocal detection (source separation, e.g. a small ML model): "Vocal" still means "verse-like part". Not even a non-ML feasibility check was possible on 2026-12-08: the reachable CC test audio (librosa's examples) has one sung track. Needs annotated data first, e.g. the Jamendo vocal detection corpus (sung / not sung per segment) or MUSDB18 (separate vocal stems give the ground truth), then a check that a cheap detector (REPET-SIM foreground energy in the voice band, or a small pretrained model) beats "loudest repeating part" on DJ music
 - [x] Write cues into the file tags too (Serato Markers2: mp3/aiff/wav GEOB, flac, m4a) — not yet checked in Serato
 - [x] Optional loudness normalization: ReplayGain tags from EBU R128 (`--replaygain`, setting) (2026-12-08)
 - [x] Theme setting: djacked, amber, ocean, contrast (2026-12-08)

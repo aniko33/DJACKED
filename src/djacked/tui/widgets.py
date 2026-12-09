@@ -155,7 +155,7 @@ class SelTable(DataTable):
     VIM_PAGE = {"ctrl+d": 1, "ctrl+u": -1}
 
     def on_key(self, event):
-        if not getattr(self.app, "vim", False) or not self.row_count and event.key not in ("slash", "h", "l", "j", "k"):
+        if not getattr(self.app, "vim", False) or not self.row_count and event.key not in ("slash", "h", "l", "j", "k", "g", "t", "T"):
             return
         key, n = event.key, max(1, self.count)
         if key.isdigit() and (key != "0" or self.count):  # counts: 5j, 12G
@@ -199,6 +199,8 @@ class SelTable(DataTable):
 
     def vim_go(self, row):
         """Move the cursor (clamped); in visual mode the range follows it."""
+        if not self.row_count:
+            return
         row = max(0, min(self.row_count - 1, row))
         if self.visual:
             self.move_to(row)

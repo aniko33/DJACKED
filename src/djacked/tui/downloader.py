@@ -106,7 +106,7 @@ class DownloaderTab:
     def action_focus_source(self):
         self.query_one("#source", Input).focus()
 
-    def action_jobs(self, step):
+    def action_jobs(self, step, mode=None):
         if self.ctl:
             self.notify("change parallel downloads before starting (or after D)", severity="warning")
             return

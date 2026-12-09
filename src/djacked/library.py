@@ -113,15 +113,18 @@ def remove_duplicates(out_root, keys, fmt):
     return gone
 
 
-def analyse_files(entries, out_root, progress=None, force=False, tags=True, replaygain=False, stop=None):
+def analyse_files(entries, out_root, progress=None, force=False, tags=True, replaygain=False, stop=None, old=True):
     """Analyse [(key, track)] files (beat grid + hot cues on Intro/Vocal/Chorus/Bridge/Outro) that aren't analysed
     yet and save them in djacked-library.json. progress(done, total, label, error) is called once at the start
     (done=0, label=None: the total is known) and after each one.
     force=True analyses them again even if done; tags=False doesn't write cues into the files; replaygain=True also
-    writes ReplayGain tags (the audio isn't changed). Returns (library, failed labels)."""
+    writes ReplayGain tags (the audio isn't changed); old=False keeps analyses of an older VERSION (export: only
+    what has none is analysed). Returns (library, failed labels)."""
     out_root = Path(out_root)
     lib = library(out_root)
-    todo = [(k, t) for k, t in entries if force or ((lib.get(k) or {}).get("analysis") or {}).get("version") != VERSION]
+    def needed(a):
+        return force or not a or old and a.get("version") != VERSION
+    todo = [(k, t) for k, t in entries if needed((lib.get(k) or {}).get("analysis"))]
     done, failed = {}, []
     # separate processes: librosa holds the GIL, and analysis is CPU-bound (a few seconds per track)
     ex = ProcessPoolExecutor(max(1, min(3, (os.cpu_count() or 2) // 2)), mp_context=multiprocessing.get_context("spawn" if sys.platform == "win32" else "forkserver"), initializer=quiet_worker)

@@ -255,6 +255,9 @@ HELP = [  # (section, [(keys, what)]); keep in step with the BINDINGS in app.py 
 ]
 
 
+VIM_KEYS = {"1 · 2 · 3": "gt · gT", "h · ?": "?", "l · L": "L", "j · J  + · -": "+ · -"}  # vim mode: h/l/j move
+
+
 class HelpScreen(ModalScreen):
     """Every key, grouped (the footer only shows the main ones)."""
     BINDINGS = [Binding("escape,h,q,question_mark", "dismiss(None)", "close")]
@@ -268,9 +271,11 @@ class HelpScreen(ModalScreen):
                     t.append(f"  {k:<17}", "bold #ffffff")
                     t.append(what + "\n")
             return t
+        vim = getattr(self.app, "vim", False)
+        help_ = [(s, [(VIM_KEYS.get(k, k) if vim else k, w) for k, w in keys]) for s, keys in HELP]
         with Horizontal(id="help"):
-            yield Static(column(HELP[:3]))
-            yield Static(column(HELP[3:]) + Text("\n\nesc · h · q to close", DIM))
+            yield Static(column(help_[:3]))
+            yield Static(column(help_[3:]) + Text(f"\n\nesc · {'?' if vim else 'h'} · q to close", DIM))
 
     def on_mount(self):
         self.query_one("#help").border_title = "keys"

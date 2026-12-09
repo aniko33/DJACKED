@@ -57,7 +57,7 @@ downloads/
 |---|---|
 | ![Settings](showcase/settings.png) | ![Contrast theme](showcase/theme_contrast.png) |
 
-Press `h` in the TUI for every key, or run `djacked -h`:
+Press `h` in the TUI for every key (`?` with vim keys on), or run `djacked -h`:
 
 | TUI help | CLI help |
 |---|---|
@@ -151,7 +151,7 @@ Browse your playlists, pick tracks, download, analyse, export and check your USB
 |---|---|---|---|
 | `space` · `a` | select track · all | `space` · `a` | select song · all |
 | `d` | download (again = pause) | `A` | analyse (grid, key, hot cues) |
-| `D` | stop | `x` | export: rekordbox.xml, Traktor .nml, .m3u8 |
+| `D` | stop | `x` | export (never re-analyses): rekordbox.xml, Traktor .nml, .m3u8 |
 | `/` | paste a playlist link | `p` | pick a different source for a song |
 | `f` | change format | `X` | remove duplicates (pick the format to keep) |
 | `ctrl+f` | filter (`bpm:` `key:` `new`…) | `ctrl+f` | filter |
@@ -162,7 +162,7 @@ Tab 3: **USB Manager** — pick a drive (`enter`) or type any folder (`/`); the 
 
 Every tab: `n` selects what's left to do (not downloaded / not analysed), `c` selects tracks that mix harmonically with the one under the cursor, `i` inverts the selection, `ctrl+f` filters, `esc` clears the selection, `s` / `S` sort by the next / previous column (or click any column header), `[` ascending, `]` descending, `ctrl+s` back to the original order, `=` settings (format, folders, ReplayGain, theme, vim keys), `q` quit (asks first while something runs).
 
-Press **`h`** for the full list of keys. The bottom bar shows only the main ones.
+Press **`h`** (**`?`** with vim keys on) for the full list of keys. The bottom bar shows only the main ones.
 
 ## Import into rekordbox, DJUCED, Traktor…
 

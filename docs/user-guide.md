@@ -219,8 +219,8 @@ Lists every song already downloaded to your output folder, so you can prepare th
 | `esc` | clear the selection |
 | `n` | select every song **not analysed** yet |
 | `c` | select songs that **mix harmonically** with the one under the cursor |
-| `A` | **analyse** songs not analysed yet (if all are, re-analyse them) |
-| `x` | **export** `rekordbox.xml` + `collection.nml` + an `.m3u8` per playlist folder (analyses first if needed) |
+| `A` | **analyse** songs not analysed yet; songs that already have an analysis (from an older djacked, or all of them when none is missing) are re-analysed only after you say yes in a pop-up |
+| `x` | **export** `rekordbox.xml` + `collection.nml` + an `.m3u8` per playlist folder (analyses only songs with no analysis at all; existing analyses are exported as they are) |
 | `p` | **re-pick the source** of the song under the cursor (when the wrong upload was downloaded) |
 | `X` | **remove duplicates**: for songs on disk in more than one format, a pop-up asks which format to keep, then how many files will be deleted (songs without that format are left alone) |
 | `s` `S` `[` `]` `ctrl+s` | sort: next / previous column, ascending, descending, back to `#` order (any header can be clicked too) |
@@ -268,7 +268,7 @@ The top line shows the filter and how many rows match. `d`, `A`, `x`, `C`… the
 
 ### Vim keys (optional)
 
-Settings → **keys** → *vim*: `j`/`k` down/up (with counts: `5j`), `gg`/`G` first/last row (`12G` = row 12), `ctrl+d`/`ctrl+u` half a page, `V` starts a visual range that follows `j`/`k` (`V` or `esc` ends it, the rows stay selected), `/` filter, `gt`/`gT` next/previous tab (digits are counts in vim mode). Their usual jobs move to `+`/`-` (parallel downloads), `?` (help) and `L` (log in), which also work in standard mode.
+Settings → **keys** → *vim*: `j`/`k` down/up (with counts: `5j`), `gg`/`G` first/last row (`12G` = row 12), `ctrl+d`/`ctrl+u` half a page, `V` starts a visual range that follows `j`/`k` (`V` or `esc` ends it, the rows stay selected), `/` filter, `gt`/`gT` next/previous tab (digits are counts in vim mode). Their usual jobs move to `+`/`-` (parallel downloads), `?` (help) and `L` (log in), which also work in standard mode. In vim mode the footer and the help (`?`) show these keys instead of `h`/`l`/`j`/`1 2 3`, and `h`/`l`/`j`/digits never run their standard-mode action.
 
 ### Settings (`=`)
 
@@ -319,7 +319,7 @@ It takes a few seconds per track, 3 at a time. Results are saved in `downloads/d
 ```sh
 djacked analyze
 ```
-(analyses what isn't analysed yet, then exports) or **`x`** in the Analyzer tab. This writes `downloads/rekordbox.xml` (or into the export folder from settings) with every analysed track, its grid, hot cues and playlists (inside a **djacked** folder). Exports add up: each new playlist is added to the same file.
+(analyses what isn't analysed yet, then exports) or **`x`** in the Analyzer tab (analyses only songs with no analysis, never re-analyses). This writes `downloads/rekordbox.xml` (or into the export folder from settings) with every analysed track, its grid, hot cues and playlists (inside a **djacked** folder). Exports add up: each new playlist is added to the same file.
 
 **rekordbox**
 
