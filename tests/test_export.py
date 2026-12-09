@@ -7,6 +7,7 @@ import pytest
 
 from djacked.export import export_all, nml_key, nml_location
 from djacked.tags import write_replaygain
+from djacked.util import windows_root
 
 T = {"id": "x", "name": "Song", "artists": ["A"], "album": "LP", "album_artist": "A", "track_number": 1, "disc": 1,
      "cover": None, "date": "2024-05-01", "duration": 1.0, "bpm": 124.0,
@@ -41,6 +42,21 @@ def test_export_all(tmp_path):
     keys = [e.get("KEY") for e in nml.iter("PRIMARYKEY")]
     assert keys[0] == loc.get("VOLUME") + loc.get("DIR") + loc.get("FILE")  # playlists point at collection entries
     assert [n.get("NAME") for n in nml.iter("NODE") if n.get("TYPE") == "PLAYLIST"] == ["House", "Techno"]
+
+
+def test_export_for_windows(tmp_path, monkeypatch):
+    """Paths for a Windows PC: an explicit folder, or a bare drive letter = the folder's place on its mount."""
+    win = windows_root(tmp_path, r"E:\DJ Music")
+    export_all(lib_on_disk(tmp_path), tmp_path, tmp_path / "rekordbox.xml", win=win)
+    locs = [t.get("Location") for t in ET.parse(tmp_path / "rekordbox.xml").getroot().iter("TRACK") if t.get("Location")]
+    assert locs == ["file://localhost/E:/DJ%20Music/House/A%20-%20Song.mp3", "file://localhost/E:/DJ%20Music/Techno/B%20-%20Other.flac"]
+    loc = ET.parse(tmp_path / "collection.nml").getroot().find("COLLECTION/ENTRY/LOCATION")
+    assert (loc.get("VOLUME"), loc.get("DIR"), loc.get("FILE")) == ("E:", "/:DJ Music/:House/:", "A - Song.mp3")
+    monkeypatch.setattr("os.path.ismount", lambda p: str(p) == str(tmp_path.parent))  # tmp_path's parent = the stick
+    assert str(windows_root(tmp_path / "Music", "e:")) == rf"e:\{tmp_path.name}\Music"
+    assert windows_root(tmp_path, "") is None
+    with pytest.raises(ValueError):
+        windows_root(tmp_path, "Music")
 
 
 def test_nml_locations_on_windows_and_macos():
@@ -144,3 +160,32 @@ def test_traktor_grid_uses_the_first_tempo_piece(tmp_path):
     export_all(lib, tmp_path, tmp_path / "rekordbox.xml")
     grid = ET.parse(tmp_path / "collection.nml").getroot().find("COLLECTION/ENTRY/CUE_V2/GRID")
     assert grid.get("BPM") == "118.000000"  # was the median 121: drifts off the 118 BPM piece
+
+
+def test_profile_round_trip(tmp_path, monkeypatch):
+    """Export a DJACKED profile on 'computer A', import it on 'B': analyses for songs B has, settings minus folders."""
+    import json
+    from types import SimpleNamespace
+    import djacked.profile as profile
+    from djacked.util import save_settings, settings
+    a, b = tmp_path / "A", tmp_path / "B"
+    a.mkdir()
+    save_settings({"theme": "amber", "out": str(a), "export": str(a)})
+    written = export_all(lib_on_disk(a), a, a / "rekordbox.xml", what=["profile"])
+    assert [w.name for w in written] == ["djacked-profile.json"]
+    assert "out" not in json.loads(written[0].read_text())["settings"]
+
+    (b / "House").mkdir(parents=True)
+    (b / "House" / "A - Song.mp3").write_bytes(b"x")  # B has one of the two songs (Techno not copied yet)
+    (b / "djacked-library.json").write_text(json.dumps({"House/A - Song.mp3": {"track": T, "analysis": None}}))
+    save_settings({"theme": "djacked", "out": str(b)})
+    assert profile.import_profile(written[0], b) == {"taken": 1, "kept": 0, "missing": 1, "different": 0}
+    assert json.loads((b / "djacked-library.json").read_text())["House/A - Song.mp3"]["analysis"] == A
+    assert settings() == {"theme": "amber", "out": str(b)}
+    assert profile.import_profile(written[0], b, with_settings=False)["kept"] == 1  # same version: B's stays
+
+    monkeypatch.setattr(profile.mutagen, "File", lambda f: SimpleNamespace(info=SimpleNamespace(length=200.0)))
+    assert not profile.same_file(b / "House" / "A - Song.mp3", {"duration": 180.0})  # same name, other download
+    (a / "other.json").write_text('{"x": 1}')
+    with pytest.raises(ValueError):
+        profile.read_profile(a / "other.json")

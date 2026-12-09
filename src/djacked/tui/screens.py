@@ -9,14 +9,14 @@ from textual import work
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
 from textual.screen import ModalScreen
-from textual.widgets import Button, Input, OptionList, Select, Static
+from textual.widgets import Button, Input, OptionList, Select, SelectionList, Static
 from textual.widgets.option_list import Option
 
 from ..config import FORMATS, SETTINGS
 from ..login_page import start_login_server
 from ..logs import log
 from ..spotify import logout, save_login
-from ..util import settings
+from ..util import settings, windows_root
 from ..tracks import track_label
 from ..util import mmss
 from .theme import ACCENT, DIM, THEME, THEMES
@@ -106,15 +106,15 @@ class NameScreen(ModalScreen):
     """Ask for a name (e.g. a new playlist). Dismisses with the stripped text, or None."""
     BINDINGS = [Binding("escape", "dismiss(None)", "cancel")]
 
-    def __init__(self, title, body, placeholder=""):
+    def __init__(self, title, body, placeholder="", verb="create"):
         super().__init__()
-        self.title_, self.body, self.placeholder = title, body, placeholder
+        self.title_, self.body, self.placeholder, self.verb = title, body, placeholder, verb
 
     def compose(self):
         with Vertical(id="namebox"):
             yield Static(self.body)
             yield Input(placeholder=self.placeholder)
-            yield Static(f"[{DIM}][b]enter[/] create · [b]esc[/] cancel[/]")
+            yield Static(f"[{DIM}][b]enter[/] {self.verb} · [b]esc[/] cancel[/]")
 
     def on_mount(self):
         self.query_one("#namebox").border_title = self.title_
@@ -246,7 +246,7 @@ HELP = [  # (section, [(keys, what)]); keep in step with the BINDINGS in app.py 
                      ("r", "look for drives again"), ("u", "use it as download + export folder"), ("↑↓ playlists", "show that playlist's songs"),
                      ("enter playlists", "fold / unfold a folder"), ("p", "new M3U from the selected songs")]),
     ("analyzer", [("↑↓ playlists", "show only that playlist's songs"), ("A", "analyse: grid, key, hot cues"),
-                  ("x", "export: rekordbox.xml, collection.nml, .m3u8 per playlist (+ Serato crates if on)"), ("p", "re-pick this song's source"),
+                  ("x", "export: pick rekordbox.xml, collection.nml, .m3u8, Serato crates, DJACKED profile"), ("p", "re-pick this song's source"),
                   ("X", "remove duplicates: keep one format")]),
     ("vim keys (settings › keys)", [("j · k", "down · up (5j = 5 rows)"), ("gg · G", "first · last row (5G = row 5)"),
                                     ("ctrl+d · ctrl+u", "half a page down · up"), ("V", "visual range: j/k select, V/esc ends"),
@@ -346,6 +346,35 @@ class DupesScreen(ModalScreen):
         event.stop()
         self.dismiss(None if event.option.id == "cancel" else event.option.id)
 
+class ExportScreen(ModalScreen):
+    """x: tick what to export. Dismisses with the chosen EXPORTS keys (list), or None."""
+    BINDINGS = [Binding("escape", "dismiss(None)", "cancel"), Binding("enter", "go", "export", priority=True)]
+
+    def __init__(self, chosen, scope, where):
+        super().__init__()
+        self.chosen, self.scope, self.where = chosen, scope, where
+
+    def compose(self):
+        from ..export import EXPORTS
+        with Vertical(id="exportbox"):
+            yield Static(f"Export {escape(self.scope)} (songs without an analysis are analysed first) to "
+                         f"[b]{escape(self.where)}[/]:")
+            yield SelectionList(*[(label, key, key in self.chosen) for key, label in EXPORTS.items()], id="exports")
+            yield Static("", id="exporterror")
+            yield Static(f"[{DIM}][b]space[/] tick · [b]enter[/] export · [b]esc[/] cancel[/]")
+
+    def on_mount(self):
+        self.query_one("#exportbox").border_title = "export"
+        self.query_one("#exports").focus()
+
+    def action_go(self):
+        what = self.query_one("#exports", SelectionList).selected
+        if what:
+            self.dismiss(what)
+        else:
+            self.query_one("#exporterror", Static).update("[#ff5f5f]tick at least one[/]")
+
+
 class FormatMenu(ModalScreen):
     """Drop-down of audio formats with their tips, under the format button."""
     BINDINGS = [Binding("escape", "dismiss(None)", "close")]
@@ -401,6 +430,11 @@ class SettingsScreen(ModalScreen):
             yield Static("rekordbox.xml + collection.nml go here · empty = the download folder", classes="hint")
             cfg = settings()
             with Horizontal(classes="row"):
+                yield Static("windows paths", classes="label")
+                yield Input(cfg.get("windows", ""), placeholder="empty = this computer's paths", id="swin")
+            yield Static("for Windows: E: = same place on that drive (stick) · E:\\Music = this folder",
+                         classes="hint")
+            with Horizontal(classes="row"):
                 yield Static("replaygain tags", classes="label")
                 yield Select([("off · leave loudness alone", "off"), ("on · write ReplayGain when analysing", "on")],
                              value="on" if cfg.get("replaygain") else "off", allow_blank=False, id="srg")
@@ -416,6 +450,10 @@ class SettingsScreen(ModalScreen):
                 yield Select([("standard", "standard"), ("vim · j/k, gg/G, ctrl+d/u, V, /, counts", "vim")],
                              value="vim" if cfg.get("keys") == "vim" else "standard", allow_blank=False, id="skeys")
             yield Static("a new theme shows after a restart", classes="hint")
+            with Horizontal(classes="row"):
+                yield Static("djacked profile", classes="label")
+                yield Button("import…", id="import_btn")
+            yield Static("analyses + settings from another computer (made with x › profile)", classes="hint")
             with Horizontal(id="sbuttons"):
                 yield Static(f"[{DIM}]{escape(str(SETTINGS))}[/]", id="spath")
                 yield Button("cancel", id="cancel")
@@ -442,6 +480,9 @@ class SettingsScreen(ModalScreen):
                 self.render_account()
             else:
                 self.app.action_login()
+        elif bid == "import_btn":
+            self.dismiss(None)
+            self.app.action_import_profile()
         elif bid == "save":
             out = self.query_one("#sout", Input).value.strip() or "downloads"
             export = self.query_one("#sexport", Input).value.strip()
@@ -451,7 +492,13 @@ class SettingsScreen(ModalScreen):
             if export and Path(export).expanduser().exists() and not Path(export).expanduser().is_dir():
                 self.query_one("#spath", Static).update(f"✘ the export folder is a file: {escape(export)}")
                 return
-            self.dismiss({**settings(), "format": self.query_one("#sfmt", Select).value, "out": out,
+            win = self.query_one("#swin", Input).value.strip()
+            try:
+                windows_root(out, win)
+            except (ValueError, OSError) as e:
+                self.query_one("#spath", Static).update(f"✘ {escape(str(e))}")
+                return
+            self.dismiss({**settings(), "format": self.query_one("#sfmt", Select).value, "out": out, "windows": win,
                           "export": self.query_one("#sexport", Input).value.strip(),
                           "replaygain": self.query_one("#srg", Select).value == "on",
                           "serato": self.query_one("#sserato", Select).value == "on",

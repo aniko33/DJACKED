@@ -151,7 +151,7 @@ Browse your playlists, pick tracks, download, analyse, export and check your USB
 |---|---|---|---|
 | `space` · `a` | select track · all | `space` · `a` | select song · all |
 | `d` | download (again = pause) | `A` | analyse (grid, key, hot cues) |
-| `D` | stop | `x` | export (never re-analyses): rekordbox.xml, Traktor .nml, .m3u8 |
+| `D` | stop | `x` | export (never re-analyses): pick rekordbox.xml, Traktor .nml, .m3u8, Serato crates, DJACKED profile |
 | `/` | paste a playlist link | `p` | pick a different source for a song |
 | `f` | change format | `X` | remove duplicates (pick the format to keep) |
 | `ctrl+f` | filter (`bpm:` `key:` `new`…) | `ctrl+f` | filter |

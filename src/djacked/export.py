@@ -3,10 +3,11 @@ playlist in each playlist folder (any player, Engine DJ / Serato / VirtualDJ imp
 import sys
 import uuid
 import xml.etree.ElementTree as ET
-from pathlib import Path, PureWindowsPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from .config import PITCHES
 from .library import folder
+from .profile import PROFILE, write_profile
 from .rekordbox import _x, write_rekordbox
 from .serato import write_crates
 from .tracks import best_key
@@ -14,18 +15,45 @@ from .usb import write_m3u
 from .util import safe
 
 
-def export_all(lib, out_root, xml_path, serato=False):
-    """Write rekordbox.xml at xml_path, collection.nml beside it and <playlist>/<playlist>.m3u8 under out_root;
-    serato=True also writes a Serato crate per playlist where Serato keeps a library. Returns the written paths."""
-    out_root, xml_path = Path(out_root), Path(xml_path)
+EXPORTS = {"rekordbox": "rekordbox.xml · rekordbox, DJUCED", "traktor": "collection.nml · Traktor",
+           "m3u": ".m3u8 in every playlist folder · any player", "serato": "Serato crates · where Serato keeps a library",
+           "profile": "DJACKED profile · analyses + settings for another computer"}
+DEFAULT_EXPORTS = ["rekordbox", "traktor", "m3u"]
+
+
+def chosen_exports(cfg):
+    """The exports picked last time (settings 'exports'), else the default (+ Serato crates if that setting is on)."""
+    return [k for k in cfg.get("exports") or DEFAULT_EXPORTS + ["serato"] * bool(cfg.get("serato")) if k in EXPORTS]
+
+
+def export_all(lib, out_root, xml_path, what=DEFAULT_EXPORTS, win=None):
+    """Write the chosen EXPORTS: rekordbox.xml at xml_path, collection.nml and djacked-profile.json beside it,
+    <playlist>/<playlist>.m3u8 under out_root, a Serato crate per playlist where Serato keeps a library.
+    win = out_root's Windows path (util.windows_root) when the XML / NML go to a Windows PC. Returns the written paths."""
+    out_root, xml_path, written = Path(out_root), Path(xml_path), []
     xml_path.parent.mkdir(parents=True, exist_ok=True)
-    write_rekordbox(lib, out_root, xml_path)
-    nml = xml_path.with_name("collection.nml")
-    write_nml(lib, out_root, nml)
-    written = [xml_path, nml, *write_m3us(lib, out_root)]
-    if serato:
+    if "rekordbox" in what:
+        write_rekordbox(lib, out_root, xml_path, win)
+        written.append(xml_path)
+    if "traktor" in what:
+        write_nml(lib, out_root, xml_path.with_name("collection.nml"), win)
+        written.append(xml_path.with_name("collection.nml"))
+    if "m3u" in what:
+        written += write_m3us(lib, out_root)
+    if "serato" in what:
         written += write_crates(playlist_groups(lib, out_root))
+    if "profile" in what:
+        written.append(write_profile(lib, xml_path.with_name(PROFILE)))
     return written
+
+
+def summary(written):
+    """'rekordbox.xml + collection.nml + 3 .m3u8 + …' for the export messages."""
+    names = {w.name for w in written}
+    parts = [n for n in ("rekordbox.xml", "collection.nml") if n in names]
+    parts += [f"{c} {s}" for s, c in ((".m3u8", sum(w.suffix == ".m3u8" for w in written)),
+                                      ("Serato crates", sum(w.suffix == ".crate" for w in written))) if c]
+    return " + ".join(parts + (["DJACKED profile"] if PROFILE in names else [])) or "nothing"
 
 
 def playlist_groups(lib, out_root):
@@ -84,7 +112,7 @@ def nml_key(t, a):
     return PITCHES.index(note) + 12 * minor if note in PITCHES else None
 
 
-def write_nml(lib, out_root, path):
+def write_nml(lib, out_root, path, win=None):
     """Traktor collection: every track with grid, hot cues, loops, key and a 'djacked' playlist per folder."""
     root = ET.Element("NML", VERSION="19")
     ET.SubElement(root, "HEAD", COMPANY="www.native-instruments.com", PROGRAM="Traktor")
@@ -93,7 +121,7 @@ def write_nml(lib, out_root, path):
     playlists = {}
     for key, e in sorted(lib.items()):
         t, a, f = e["track"], e["analysis"] or {}, Path(out_root) / key
-        volume, dir_, file = nml_location(f)
+        volume, dir_, file = nml_location(win.joinpath(*PurePosixPath(key).parts), "win32") if win else nml_location(f)
         entry = ET.SubElement(col, "ENTRY", TITLE=_x(t["name"]), ARTIST=_x(", ".join(t["artists"])))
         ET.SubElement(entry, "LOCATION", DIR=_x(dir_), FILE=_x(file), VOLUME=volume, VOLUMEID=volume)
         ET.SubElement(entry, "ALBUM", TITLE=_x(t["album"]))

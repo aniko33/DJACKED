@@ -4,7 +4,7 @@ import os
 import re
 import threading
 
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 from .config import CACHE, SECTION_COLORS, SETTINGS
 
@@ -85,6 +85,23 @@ def save_settings(data):
 def xml_path(out):
     """Where rekordbox.xml goes: the export folder from the settings, else the download folder."""
     return Path(settings().get("export") or out).expanduser() / "rekordbox.xml"
+
+
+def windows_root(out_root, target):
+    """Where out_root sits on the Windows PC that imports the export (rekordbox.xml / collection.nml made elsewhere).
+    'E:\\Music' = out_root is that folder; a bare 'E:' = out_root's place on its own drive (mount point -> E:\\), so a
+    stick's folder keeps its path. '' = None: native paths. ValueError if target has no drive letter."""
+    if not (target or "").strip():
+        return None
+    w = PureWindowsPath(target.strip())
+    if not w.drive:
+        raise ValueError(f"not a Windows path (needs a drive, e.g. E: or E:\\Music): {target}")
+    if len(w.parts) > 1:
+        return w
+    p = m = Path(out_root).expanduser().resolve()
+    while not os.path.ismount(m):
+        m = m.parent
+    return PureWindowsPath(w.drive + "\\", *p.relative_to(m).parts)
 
 
 def cues_text(a):

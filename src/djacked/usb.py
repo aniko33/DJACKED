@@ -102,7 +102,7 @@ def scan(root):
             elif f.suffix.lower() in (".m3u", ".m3u8"):
                 m3us.append(f)
     lists = [(f"▤ {m.stem}", read_m3u(m), m) for m in m3us]
-    lists += [(str(d.relative_to(root)) if d != root else "(top folder)", songs, d) for d, songs in folders.items()]
+    lists += [(d.relative_to(root).as_posix() if d != root else "(top folder)", songs, d) for d, songs in folders.items()]
     try:
         for folders, name, songs in pdb_playlists(root):  # rekordbox's own playlists (their files are in Contents/)
             parts = [p.replace("/", "-") or "_" for p in (*folders, name)]

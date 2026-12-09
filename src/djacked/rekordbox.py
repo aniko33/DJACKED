@@ -1,6 +1,8 @@
 """rekordbox XML export (DJUCED 6.3.2+ imports the same file): grid, hot + memory cues, playlists."""
 import re
 import xml.etree.ElementTree as ET
+from pathlib import PurePosixPath
+from urllib.parse import quote
 
 from .config import KINDS, SECTION_COLORS
 from .tags import fields
@@ -12,7 +14,14 @@ def _x(s):
     return re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]", "", s or "")
 
 
-def write_rekordbox(lib, out_root, path):
+def location(f, key, win=None):
+    """rekordbox Location URI of a song; win = out_root's Windows path (util.windows_root) for an export made elsewhere."""
+    if win:
+        return "file://localhost/" + quote(win.joinpath(*PurePosixPath(key).parts).as_posix(), safe="/:")
+    return "file://localhost" + f.resolve().as_uri()[len("file://"):]  # /C:/… on Windows
+
+
+def write_rekordbox(lib, out_root, path, win=None):
     """rekordbox XML: collection with beat grid (TEMPO) + hot cues and matching memory cues (POSITION_MARK), memory loops,
     one playlist per source playlist inside a 'djacked' folder."""
     root = ET.Element("DJ_PLAYLISTS", Version="1.0.0")
@@ -26,7 +35,7 @@ def write_rekordbox(lib, out_root, path):
                            TotalTime=str(round(a.get("duration") or t["duration"])),  # the file's length, not Spotify's
                            Year=(t["date"] or "")[:4], AverageBpm=f"{a.get('bpm') or t['bpm'] or 0:.2f}",
                            Tonality=best_key(t, a), Comments=_x(fields(t).get("COMMENT", "")),
-                           Location="file://localhost" + f.resolve().as_uri()[len("file://"):])  # /C:/… on Windows
+                           Location=location(f, key, win))
         for start, bpm in a.get("tempo", []):
             ET.SubElement(tr, "TEMPO", Inizio=f"{start:.3f}", Bpm=f"{bpm:.2f}", Metro=f"{a.get('meter') or 4}/4", Battito="1")
         for n, (start, lab) in enumerate(a.get("cues", [])):

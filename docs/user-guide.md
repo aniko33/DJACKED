@@ -110,7 +110,8 @@ djacked <playlist> [options]        (short for: djacked download <playlist>)
 | `download PLAYLIST` | download a playlist URL / URI / ID, or `liked`, into `<out>/<playlist>/` |
 | `sync [PLAYLIST…] [--liked] [--save]` | bring playlists up to date: only tracks not on disk yet are downloaded. No playlist given = the saved sync list (`--save` remembers the given ones), else **every playlist of your library**; `--liked` adds Liked Songs. Files of tracks removed from a playlist are counted, never deleted |
 | `search QUERY [-n 10] [-d 1,3 \| all] [--json]` | search songs on Spotify (no login needed); `-d 1,3` downloads results 1 and 3, `-d all` all of them, into `<out>/Search/` |
-| `analyze [FOLDER] [--no-tags] [--replaygain]` | analyse every song in the download folder (or one playlist folder in it): beat grid, key, hot cues, loops, loudness; then write `rekordbox.xml` and Traktor's `collection.nml` to the export folder and an `.m3u8` into every playlist folder. The hot cues are also written into the files (Serato markers) unless `--no-tags`; `--replaygain` also writes ReplayGain loudness tags |
+| `analyze [FOLDER] [--no-tags] [--replaygain] [--windows E:] [--export LIST]` | analyse every song in the download folder (or one playlist folder in it): beat grid, key, hot cues, loops, loudness; then write `rekordbox.xml` and Traktor's `collection.nml` to the export folder and an `.m3u8` into every playlist folder. The hot cues are also written into the files (Serato markers) unless `--no-tags`; `--replaygain` also writes ReplayGain loudness tags; `--windows E:` (or `E:\Music`) writes the song paths for a Windows PC (see *Exporting for a Windows PC*); `--export rekordbox,traktor,m3u,serato,profile` (or `none`) picks what to write (default: the last choice in the TUI) |
+| `import PROFILE [FOLDER] [--no-settings]` | take the analyses + settings of a DJACKED profile made on another computer (see *Using DJACKED on several computers*) |
 | `tui [PLAYLIST]` | open the interactive interface |
 | `login` / `logout` | Spotify account |
 | `list [--json]` | list your playlists |
@@ -237,7 +238,7 @@ Look at what's on a USB stick (or any folder) before a gig.
    - its **folders as a tree**, the way they are on the stick (most DJ sticks, and DJACKED's own downloads, use folders as playlists). A folder with only subfolders shows every song below it. `enter` folds / unfolds a folder;
    - every **M3U / M3U8** playlist (▤), inside the folder where the file is;
    - on a stick exported by rekordbox, **rekordbox's own playlists** (◆) under **◆ rekordbox**, in their folders and in rekordbox's order (read from `PIONEER/rekordbox/export.pdb`).
-3. **`u`** makes the open drive (or the drive under the cursor in the drives list) your **default download and export folder** (it asks first, showing the old and new folders): new downloads and `rekordbox.xml` go straight onto the stick. Change it back in settings (`=`).
+3. **`u`** makes the open drive (or the drive under the cursor in the drives list) your **default download and export folder** (it asks first, showing the old and new folders): new downloads and `rekordbox.xml` go straight onto the stick. Change it back in settings (`=`). If *windows paths* is set, the pop-up also shows where the songs will be on the Windows PC.
 4. Move through the playlists with **`↑↓`**: the songs on the right show title, artist, folder, **BPM, key, Camelot, length, format** and **cues** (✔ = the file has hot cues in its tags, e.g. written by DJACKED's analysis).
 
 5. **`p`** creates a **new playlist**: select songs (`space`, shift+arrows, `c` for harmonic matches…), press `p` and type a name. It's saved as `<name>.m3u8` in the open drive or folder, in the order shown, with paths relative to the playlist (so it still works when the stick gets another drive letter). Nothing selected = every song shown. rekordbox, Serato, VLC and most players open M3U8 files.
@@ -272,7 +273,7 @@ Settings → **keys** → *vim*: `j`/`k` down/up (with counts: `5j`), `gg`/`G` f
 
 ### Settings (`=`)
 
-Log in / out, default format, download folder, export folder, **ReplayGain tags** (off by default), **Serato crates** (off by default), **theme** (`djacked`, `amber`, `ocean`, `contrast` for low-vision / bright rooms; shows after a restart) and **keys** (standard / vim). Saved in `~/.config/djacked/settings.json` (Windows: `%APPDATA%\djacked\settings.json`) and also used by the command line.
+Log in / out, default format, download folder, export folder, **ReplayGain tags** (off by default), **Serato crates** (off by default), **windows paths** (see below), **theme** (`djacked`, `amber`, `ocean`, `contrast` for low-vision / bright rooms; shows after a restart) and **keys** (standard / vim). Saved in `~/.config/djacked/settings.json` (Windows: `%APPDATA%\djacked\settings.json`) and also used by the command line.
 
 ### Copy / paste
 
@@ -340,6 +341,16 @@ Open `rekordbox.xml` from DJUCED's browser, right-click a playlist → *Import*.
 **Serato, VirtualDJ, Engine DJ, any player**
 
 Every playlist folder gets `<playlist>.m3u8` (drag it into Serato's crates, open it in VirtualDJ or VLC). Serato also reads the hot cues and the intro / outro loops straight from the files.
+
+**Choosing what to export**: `x` opens a list to tick: `rekordbox.xml`, `collection.nml` (Traktor), `.m3u8` per playlist folder, Serato crates, **DJACKED profile**. The choice is remembered (also the default of `djacked analyze`, which takes `--export rekordbox,profile`).
+
+**Using DJACKED on several computers**: tick *DJACKED profile* (or `djacked analyze --export profile`): `djacked-profile.json` is written next to `rekordbox.xml` with every analysis (grid, cues, loops, key) and your settings. On the other computer copy the songs into its download folder (same playlist folders), then settings (`=`) › *djacked profile* › **import…**, or `djacked import djacked-profile.json`. Analyses are taken for songs that are there too and have none (or an older one); a song with the same name but another length (a different download) is skipped. Its settings are taken except the download / export folders (`--no-settings` keeps yours). Your Spotify login is never in the profile: log in again there.
+
+**Exporting for a Windows PC**: rekordbox and Traktor need the full path of every song, so an export made on Linux / macOS points at this computer's folders. Set settings › *windows paths* (or `djacked analyze --windows …`):
+- `E:` — the music is on a USB stick that Windows mounts as `E:`: each song keeps its place on the stick (`/run/media/me/STICK/House/x.mp3` → `E:\House\x.mp3`).
+- `E:\Music` — the download folder will be `E:\Music` on the PC (copied there).
+
+Empty = this computer's paths. The `.m3u8` playlists use relative paths and work anywhere.
 
 **Serato crates** (optional): `djacked analyze --serato-crates`, or settings → *serato crates* → on (then `x` and `C` write them too). Each playlist becomes a crate inside a **djacked** crate, in the Serato library of the drive the music is on (`_Serato_` at the top of a USB stick) or in your home library (`Music/_Serato_`). Nothing is written where Serato keeps no library yet, and Serato's database and your other crates are never touched. **Close Serato first**: it saves its library when it quits. (Not yet tried in Serato itself: tell us how it goes.)
 

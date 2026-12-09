@@ -15,11 +15,12 @@ from textual.widgets import Footer, Input, ProgressBar, Static, TabbedContent, T
 
 from ..config import FEATURES
 from ..logs import log
+from ..profile import PROFILE, import_profile
 from ..util import Stopped, save_settings, settings, short
 from .analyzer import AnalyzerTab
 from .clipboard import clip_get, clip_set
 from .downloader import DownloaderTab
-from .screens import ChooseScreen, FilterScreen, FormatMenu, HelpScreen, LoginScreen, QuitScreen, SettingsScreen
+from .screens import ChooseScreen, FilterScreen, FormatMenu, HelpScreen, LoginScreen, NameScreen, QuitScreen, SettingsScreen
 from .sorting import camelot_match, parse_filter, sort_value
 from .theme import DIM, themed_css
 from .usb_tab import UsbTab
@@ -317,6 +318,31 @@ class DjackedApp(DownloaderTab, AnalyzerTab, UsbTab, App):
             if self.query_one("#tabs", TabbedContent).active == "usb":
                 self.refresh_drives()
         self.say(saved)
+
+    def action_import_profile(self):
+        """Settings › import: merge a DJACKED profile (analyses + settings) from another computer."""
+        if self.ctl or self.exporting:
+            self.say("wait for the running download / analysis to finish, then import the profile")
+            return
+        body = (f"Path of the [b]{PROFILE}[/] exported on the other computer. Its analyses are added for the songs "
+                f"that are in {escape(short(self.out))} too (same playlist folders), and its settings are taken "
+                f"(your folders stay). Your Spotify login isn't in it.")
+        self.push_screen(NameScreen("import profile", body, placeholder="e.g. /mnt/usb/" + PROFILE, verb="import"),
+                         lambda path: path and self.run_import(path.strip().strip("'\"")))
+
+    @work(thread=True)
+    def run_import(self, path):
+        try:
+            n = import_profile(path, self.out)
+        except (OSError, ValueError) as e:
+            self.call_from_thread(self.notify, f"profile not imported: {e}", severity="error")
+            return
+        msg = (f"profile imported: {n['taken']} analys{'is' if n['taken'] == 1 else 'es'} taken, {n['kept']} already up to date"
+               + (f" · {n['missing']} songs not in {short(self.out)}" if n["missing"] else "")
+               + (f" · {n['different']} skipped (other file, different length)" if n["different"] else ""))
+        self.call_from_thread(self.apply_settings, settings() | {"out": self.out}, msg)
+        if self.query_one("#tabs", TabbedContent).active == "analyzer":
+            self.call_from_thread(self.refresh_analyzer)
 
     def action_settings(self):
         self.push_screen(SettingsScreen(self.fmt, self.out), self.apply_settings)

@@ -88,3 +88,8 @@ SettingsScreen { align: center middle; background: #000000 70%; }
 #spath { width: 1fr; }
 #sbuttons #save { background: $dj-accent; color: #0c0c0c; text-style: bold; }
 
+
+/* ExportScreen */
+ExportScreen { align: center middle; background: #000000 60%; }
+#exportbox { width: 72; height: auto; padding: 1 2; background: #141414; border: solid $dj-accent; }
+#exports { height: auto; border: none; margin: 1 0 0 0; padding: 0; background: #141414; }

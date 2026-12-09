@@ -15,10 +15,11 @@ from .library import analyse_files, installed, library
 from .library import folder as folder_of
 from .login_page import start_login_server
 from .logs import log, setup_log
-from .export import export_all
+from .export import EXPORTS, chosen_exports, export_all, summary
+from .profile import import_profile
 from .spotify import load, login_valid, logout, my_playlists, search, session
 from .tracks import best_key, track_base, track_file, track_label
-from .util import cues_text, mmss, safe, save_settings, settings, xml_path
+from .util import cues_text, mmss, safe, save_settings, settings, windows_root, xml_path
 
 
 def cli_login(console):
@@ -173,10 +174,12 @@ def cli_sync(sources, out, fmt, login, console, data, jobs=3, liked=False, save=
         sys.exit(1)
 
 
-def cli_analyze(folder, console, data, tags=True, replaygain=False, serato=False):
+def cli_analyze(folder, console, data, tags=True, replaygain=False, what=("rekordbox", "traktor", "m3u"), windows=""):
     """Analyse every song in a download folder (or one playlist folder in it): beat grid, key, hot cues
     (also written into the files as Serato markers unless tags=False; ReplayGain tags with replaygain=True), then write
-    rekordbox.xml + collection.nml to the export folder and an M3U8 into every playlist folder.
+    the chosen EXPORTS (what): rekordbox.xml, collection.nml, profile to the export folder, M3U8 per playlist folder,
+    Serato crates (windows = 'E:' or
+    'E:\\Music': song paths in the XML / NML for that Windows drive, see util.windows_root).
     Messages go to console (stderr), the result table to data (stdout)."""
     from rich.progress import (BarColumn, MofNCompleteColumn, Progress, SpinnerColumn, TaskProgressColumn, TextColumn,
                                TimeElapsedColumn, TimeRemainingColumn)
@@ -192,8 +195,8 @@ def cli_analyze(folder, console, data, tags=True, replaygain=False, serato=False
         entries = installed(root)
     if not entries:
         raise RuntimeError(f"No songs in {folder}.")
-    path = xml_path(root)
-    console.print(f"{len(entries)} songs in [cyan]{escape(str(root))}[/] · rekordbox.xml → [cyan]{escape(str(path))}[/]\n"
+    path, win = xml_path(root), windows_root(root, windows)
+    console.print(f"{len(entries)} songs in [cyan]{escape(str(root))}[/] · export ({', '.join(what) or 'nothing'}) → [cyan]{escape(str(path.parent))}[/]\n"
                   + ("[dim]Hot cues (Serato markers) and, for songs Spotify's data doesn't cover, estimated DJ features "
                      "(ENERGY…, marked DJACKED_FEATURES=estimated) are written into the files' tags; --no-tags leaves the "
                      "files alone.[/]"
@@ -222,23 +225,17 @@ def cli_analyze(folder, console, data, tags=True, replaygain=False, serato=False
         table.add_row(escape(track_label(t)), f"{a['bpm']:.1f}" if a and a["bpm"] else "-", best_key(t, a) or "-",
                       cues_text(a))
     data.print(table)
-    written = export_all(lib, root, path, serato=serato)
-    crates = [w for w in written if w.suffix == ".crate"]
-    m3us = [w for w in written if w.suffix == ".m3u8"]
-    if crates:
-        crate_msg = f" · {len(crates)} Serato crates in {escape(str(crates[0].parent))}"
-    elif serato and not m3us:  # crates and M3U are only for the playlist folders djacked downloaded into
-        crate_msg = " · no Serato crates: no playlist folder downloaded by djacked here"
-    elif serato:
-        crate_msg = " · no Serato crates: no Serato library (_Serato_ folder) for these files"
-    else:
-        crate_msg = ""
-    console.print(f"[bold green]Exported[/] → [cyan]{escape(str(path))}[/] · [cyan]{escape(str(written[1]))}[/] · "
-                  f"{len(m3us)} M3U8 playlists" + crate_msg
-                  + "\n[dim]rekordbox: Preferences › Advanced › Database › "
-                  "rekordbox xml, then the 'rekordbox xml' tree in the browser. DJUCED 6.3.2+: open the rekordbox.xml "
-                  "and import the playlists. Traktor: File › Import Another Collection › collection.nml."
-                  + (" Serato / Engine DJ / VirtualDJ: import the .m3u8 in each playlist folder." if m3us else "") + "[/]")
+    written = export_all(lib, root, path, what=what, win=win)
+    crate_msg = (" · no Serato crates: no playlist folder downloaded by djacked here, or no Serato library (_Serato_ "
+                 "folder) for these files" if "serato" in what and not any(w.suffix == ".crate" for w in written) else "")
+    console.print(f"[bold green]Exported[/] → [cyan]{escape(str(path.parent))}[/]: {summary(written)}" + crate_msg
+                  + (f" · song paths for Windows: {escape(str(win))}" if win else "")
+                  + "\n[dim]" + ("rekordbox: Preferences › Advanced › Database › rekordbox xml, then the 'rekordbox xml' "
+                                 "tree in the browser. DJUCED 6.3.2+: open the rekordbox.xml and import the playlists."
+                                 if "rekordbox" in what else "")
+                  + (" Traktor: File › Import Another Collection › collection.nml." if "traktor" in what else "")
+                  + (" Serato / Engine DJ / VirtualDJ: import the .m3u8 in each playlist folder." if "m3u" in what else "")
+                  + (" Other computer: djacked import <the profile>." if "profile" in what else "") + "[/]")
     if failed:
         sys.exit(1)
 
@@ -293,7 +290,15 @@ def cli_list(login, console, data, as_json=False):
          [{"name": n, "uri": u} for n, u in rows], as_json)
 
 
-COMMANDS = ("download", "sync", "login", "logout", "list", "tui", "analyze", "search")
+COMMANDS = ("download", "sync", "login", "logout", "list", "tui", "analyze", "import", "search")
+
+
+def export_list(text):
+    """--export value: 'rekordbox,profile' -> ['rekordbox', 'profile']; 'none' -> []."""
+    what = [w.strip() for w in text.split(",") if w.strip() and w.strip() != "none"]
+    if bad := [w for w in what if w not in EXPORTS]:
+        raise argparse.ArgumentTypeError(f"unknown: {', '.join(bad)} (choose from {', '.join(EXPORTS)}, none)")
+    return what
 
 
 def parser():
@@ -371,12 +376,31 @@ Beat grid, key and hot cues (Intro/Vocal/Chorus/Bridge/Outro) for every song in 
 and an .m3u8 playlist into every playlist folder.""")
     p.add_argument("folder", nargs="?", default=out, help=f"download folder, or one playlist folder in it (default: {out})")
     p.add_argument("--no-tags", action="store_true", help="don't write the hot cues into the audio files (Serato markers)")
-    p.add_argument("--serato-crates", action=argparse.BooleanOptionalAction, default=bool(cfg.get("serato")),
-                   help="also write a Serato crate per playlist (djacked%%%%<playlist>) where Serato keeps a library; "
-                        "close Serato first (default from the settings; --no-serato-crates to skip once)")
+    p.add_argument("--export", metavar="LIST", type=export_list, default=chosen_exports(cfg),
+                   help=f"what to export, comma-separated: {','.join(EXPORTS)} or none (default: "
+                        f"{','.join(chosen_exports(cfg))}, the last choice in the TUI's x). profile = djacked-profile.json: "
+                        "analyses + settings for `djacked import` on another computer")
+    p.add_argument("--serato-crates", action=argparse.BooleanOptionalAction, default=None,
+                   help="add / drop the Serato crates (djacked%%%%<playlist>, where Serato keeps a library; close Serato "
+                        "first) to / from --export")
+    p.add_argument("--windows", metavar="PATH", default=cfg.get("windows", ""),
+                   help="song paths in rekordbox.xml / collection.nml for a Windows PC: E: = this folder's place on that "
+                        "drive (a USB stick), E:\\Music = this folder is E:\\Music (default from the settings; \"\" = this computer's paths)")
     p.add_argument("--replaygain", action=argparse.BooleanOptionalAction, default=bool(cfg.get("replaygain")),
                    help="also write ReplayGain loudness tags (the audio is not changed; default from the settings; "
                         "--no-replaygain to skip once)")
+    p = sub.add_parser("import", parents=[common], formatter_class=raw, help="take analyses + settings from another computer",
+                       description=f"""examples:
+  djacked import /mnt/usb/djacked-profile.json
+  djacked import djacked-profile.json "{out}" --no-settings
+
+Merges a DJACKED profile (made with `djacked analyze --export profile` or the TUI's x on the other computer) into
+this computer's download folder: its analyses are taken for the songs that are here too (same playlist folders,
+same length) and have no analysis or an older one; its settings are taken except the folders. Copy the songs first.
+The Spotify login is never in a profile: log in again with `djacked login`.""")
+    p.add_argument("profile", help="the djacked-profile.json")
+    p.add_argument("folder", nargs="?", default=out, help=f"download folder with the songs (default: {out})")
+    p.add_argument("--no-settings", action="store_true", help="take only the analyses, keep this computer's settings")
     p = sub.add_parser("search", parents=[dl, jsonopt, common], formatter_class=raw, epilog=formats,
                        help="search songs on Spotify, -d to download", description="""examples:
   djacked search daft punk one more time
@@ -417,8 +441,16 @@ def main(argv=None):
     login = None
     try:
         if args.cmd == "analyze":
+            what = [w for w in args.export if w != "serato" or args.serato_crates is not False]
+            what += ["serato"] * (bool(args.serato_crates) and "serato" not in what)
             cli_analyze(args.folder, console, data, tags=not args.no_tags, replaygain=args.replaygain,
-                            serato=args.serato_crates)
+                        what=what, windows=args.windows)
+        elif args.cmd == "import":
+            n = import_profile(args.profile, args.folder, with_settings=not args.no_settings)
+            console.print(f"[bold green]Imported[/] {n['taken']} analyses · {n['kept']} already up to date"
+                          + (f" · {n['missing']} songs not in {escape(str(args.folder))}" if n["missing"] else "")
+                          + (f" · {n['different']} skipped (another file: different length)" if n["different"] else "")
+                          + ("" if args.no_settings else " · settings taken (folders kept)"))
         elif args.cmd == "logout":
             logout()
             console.print("Logged out.")

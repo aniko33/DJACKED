@@ -45,7 +45,7 @@ def test_export_writes_crates_only_when_asked(tmp_path, monkeypatch):
     lib = lib_on_disk(tmp_path)
     monkeypatch.setattr(serato, "serato_library", lambda p: (tmp_path / "_Serato_", tmp_path))
     assert not [w for w in export_all(lib, tmp_path, tmp_path / "rekordbox.xml") if w.suffix == ".crate"]
-    crates = [w.name for w in export_all(lib, tmp_path, tmp_path / "rekordbox.xml", serato=True) if w.suffix == ".crate"]
+    crates = [w.name for w in export_all(lib, tmp_path, tmp_path / "rekordbox.xml", what=["serato"]) if w.suffix == ".crate"]
     assert crates == ["djacked%%House.crate", "djacked%%Techno.crate"]
 
 

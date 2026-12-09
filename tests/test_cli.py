@@ -83,6 +83,8 @@ def test_analyze_switches_can_be_turned_off(monkeypatch):
     from djacked import cli
     monkeypatch.setattr(cli, "settings", lambda: {"replaygain": True, "serato": True})
     a = cmd("analyze", "dl")
-    assert a.replaygain and a.serato_crates  # on from the settings
+    assert a.replaygain and "serato" in a.export  # on from the settings
     a = cmd("analyze", "dl", "--no-replaygain", "--no-serato-crates")
-    assert not a.replaygain and not a.serato_crates
+    assert not a.replaygain and a.serato_crates is False  # main() drops serato from --export
+    assert cmd("analyze", "--export", "rekordbox,profile").export == ["rekordbox", "profile"]
+    assert cmd("analyze", "--export", "none").export == []

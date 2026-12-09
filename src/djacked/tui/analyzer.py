@@ -11,10 +11,10 @@ from ..config import FEATURES, SECTION_COLORS, SECTION_TAGS
 from ..download import repick
 from ..library import analyse_files, duplicates, folder, installed, remove_duplicates
 from ..logs import log
-from ..export import export_all
+from ..export import chosen_exports, export_all, summary
 from ..tracks import best_key, track_label
-from ..util import Control, cues_text, mmss, settings, short, xml_path
-from .screens import ConfirmScreen, DupesScreen, plural
+from ..util import Control, cues_text, mmss, save_settings, settings, short, windows_root, xml_path
+from .screens import ConfirmScreen, DupesScreen, ExportScreen, plural
 from .sorting import matches, sort_rows
 from .theme import DIM, cam_cell, cue_tags, feat_cell
 from .widgets import SelTable
@@ -141,8 +141,12 @@ class AnalyzerTab:
         scope = f"{len(rows)} selected" if selected else f"all {len(rows)} songs"
         def part(some):  # the message names what actually runs
             return scope if len(some) == len(rows) else plural(len(some), "song")
-        if xml:
-            return self.start_analysis(rows, True, False, scope)
+        if xml:  # x: pick what to export (remembered), then analyse what has no analysis and export
+            def go(what):
+                if what:
+                    save_settings(settings() | {"exports": what})
+                    self.start_analysis(rows, what, False, scope)
+            return self.push_screen(ExportScreen(chosen_exports(settings()), scope, short(xml_path(self.out).parent)), go)
         missing = [r for r in rows if not self.installed[r][2]]
         redo = [r for r in rows if (self.installed[r][2] or {}).get("version") != VERSION and r not in missing]
         redo = redo or ([] if missing else rows)  # all analysed and current: A means "do them again"
@@ -173,7 +177,7 @@ class AnalyzerTab:
 
     @work(thread=True)
     def analyse_rows(self, rows, xml, force=False, scope=""):
-        """Worker: analyse the given Analyzer rows, update their cells, optionally write rekordbox.xml."""
+        """Worker: analyse the given Analyzer rows, update their cells; xml = the EXPORTS keys to write after (or False)."""
         bar, table = self.query_one("#progress", ProgressBar), self.query_one("#atable", SelTable)
 
         def progress(done, total, label, err):
@@ -199,10 +203,10 @@ class AnalyzerTab:
             msg = f"analysed {len(entries) - len(failed)}/{len(entries)} ({scope})"
             if xml:
                 path = xml_path(self.out)
-                written = export_all(lib, Path(self.out), path, serato=bool(settings().get("serato")))
-                crates = sum(w.suffix == ".crate" for w in written)
-                msg = (f"exported {scope} ({len(lib)} tracks) → {short(path)} (rekordbox / DJUCED) + collection.nml (Traktor)"
-                       f" + {sum(w.suffix == '.m3u8' for w in written)} .m3u8" + (f" + {crates} Serato crates" if crates else ""))
+                win = windows_root(self.out, settings().get("windows"))
+                written = export_all(lib, Path(self.out), path, what=xml, win=win)
+                msg = (f"exported {scope} ({len(lib)} tracks) → {short(path.parent)}: {summary(written)}"
+                       + (f" · paths for Windows: {win}" if win else ""))
             self.call_from_thread(self.say, msg + (f" · {len(failed)} failed (see --log)" if failed else ""))
             self.call_from_thread(self.render_ainfo, table.cursor_row)
         except Exception as e:

@@ -4,6 +4,7 @@ import asyncio
 from textual.widgets import TabbedContent
 
 from djacked.tui.app import DjackedApp
+from djacked.util import settings
 
 
 def test_tab_keys(tmp_path):
@@ -261,8 +262,13 @@ def test_reanalysis_asks_and_export_never_reanalyses(tmp_path):
         async with app.run_test(size=(150, 40)) as pilot:
             app.start_analysis = lambda rows, xml, force, scope: runs.append((rows, xml))
             app.installed = [("a.mp3", t, None), ("b.mp3", t, {"version": VERSION}), ("c.mp3", t, {"version": 1})]
-            app.action_export()  # x: no pop-up, the export path (analyse_files(old=False)) handles it
-            assert runs.pop() == ([0, 1, 2], True) and type(app.screen).__name__ == "Screen"
+            app.action_export()  # x: only the export picker, no re-analysis question (analyse_files(old=False))
+            await pilot.pause(0.2)
+            assert type(app.screen).__name__ == "ExportScreen"
+            await pilot.press("down", "down", "down", "down", "space", "enter")  # tick the DJACKED profile
+            await pilot.pause(0.2)
+            assert runs.pop() == ([0, 1, 2], ["rekordbox", "traktor", "m3u", "profile"])
+            assert type(app.screen).__name__ == "Screen" and settings()["exports"][-1] == "profile"
             for answer, want in (("n", [0]), ("y", [0, 2])):  # c.mp3 is old: asked; a.mp3 has none: always done
                 app.action_analyse()
                 await pilot.pause(0.2)

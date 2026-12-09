@@ -10,7 +10,7 @@ from ..library import library
 from ..logs import log
 from ..tracks import best_key
 from ..usb import append_m3u, copy_songs, drives, scan, song_info, tree, write_m3u
-from ..util import mmss, safe, settings, short
+from ..util import mmss, safe, settings, short, windows_root
 from .screens import ConfirmScreen, NameScreen, PickScreen, plural
 from .sorting import matches, sort_rows
 from .theme import DIM, STATUS, cam_cell
@@ -51,7 +51,13 @@ class UsbTab:
         cfg = settings()
         old_out, old_export = self.out, cfg.get("export") or self.out
         body = (f"downloads      {escape(short(old_out))} → [b]{escape(short(target))}[/]\n"
-                f"rekordbox.xml  {escape(short(old_export))} → [b]{escape(short(target))}[/]")
+                f"rekordbox.xml  {escape(short(old_export))} → [b]{escape(short(target))}[/]\n")
+        try:
+            win = windows_root(target, cfg.get("windows"))
+        except ValueError:
+            win = None
+        body += (f"song paths     for Windows: [b]{escape(str(win))}[/]" if win
+                 else "song paths     this computer's · for a Windows PC set settings (=) › windows paths to its drive letter, e.g. E:")
         self.push_screen(ConfirmScreen("use as default folder", body), lambda yes: yes and self.apply_settings(
             cfg | {"format": self.fmt, "out": str(target), "export": str(target)},
             f"downloads and rekordbox.xml now go to {short(target)} (change it in settings, =)"))
